@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Organization;
 use App\Models\OrganizationType;
 use App\Models\PropertyListing;
+use App\Models\Review;
 use App\Models\Role;
 use App\Models\Service;
 use App\Models\User;
@@ -79,14 +80,16 @@ class SeekerApiTest extends TestCase
             'description' => 'Waterfront apartment.',
             'status' => 'Published',
             'suburb' => 'Sydney',
+            'state' => 'WA',
             'postcode' => '2000',
         ]);
 
-        $response = $this->getJson('/api/seeker/properties?search=Harbor');
+        $response = $this->getJson('/api/seeker/properties?search=WA');
 
         $response->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Property listings retrieved successfully.')
+            ->assertJsonPath('data.0.title', 'Sydney Harbor Apartment')
             ->assertJsonStructure([
                 'success',
                 'message',
@@ -163,6 +166,134 @@ class SeekerApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.name', 'Blueprint Builders')
             ->assertJsonPath('data.slug', 'blueprint-builders');
+    }
+
+    public function test_organization_detail_returns_only_its_public_review_data(): void
+    {
+        $type = OrganizationType::create([
+            'name' => 'Buyer Agents',
+            'slug' => 'buyers-agent',
+            'module' => 'Agents',
+            'capability_profile' => 'buyers-agent',
+        ]);
+
+        $organization = Organization::create([
+            'type_id' => $type->id,
+            'name' => 'Buyer Edge Partners',
+            'slug' => 'buyer-edge-partners',
+            'abn' => '72345678901',
+            'opening_hours' => [
+                'monday' => ['closed' => false, 'intervals' => [['open' => '09:00', 'close' => '17:00']]],
+                'sunday' => ['closed' => true, 'intervals' => []],
+            ],
+        ]);
+
+        $otherOrganization = Organization::create([
+            'type_id' => $type->id,
+            'name' => 'Other Agency',
+            'slug' => 'other-agency',
+            'abn' => '82345678901',
+        ]);
+
+        $reviewer = User::create([
+            'name' => 'Jamie Reviewer',
+            'email' => 'reviewer@example.com',
+            'password_hash' => 'password',
+        ]);
+
+        Review::create([
+            'user_id' => $reviewer->id,
+            'organization_id' => $organization->id,
+            'rating' => 5,
+            'comment' => 'Excellent local guidance.',
+        ]);
+        Review::create([
+            'user_id' => $reviewer->id,
+            'organization_id' => $otherOrganization->id,
+            'rating' => 1,
+            'comment' => 'This must not leak.',
+        ]);
+
+        $this->getJson('/api/seeker/organizations/'.$organization->slug)
+            ->assertOk()
+            ->assertJsonPath('data.rating', 5)
+            ->assertJsonPath('data.opening_hours.monday.intervals.0.open', '09:00')
+            ->assertJsonPath('data.opening_hours.sunday.closed', true)
+            ->assertJsonPath('data.reviews_count', 1)
+            ->assertJsonPath('data.reviews.0.author', 'Jamie Reviewer')
+            ->assertJsonPath('data.reviews.0.text', 'Excellent local guidance.')
+            ->assertJsonMissing(['text' => 'This must not leak']);
+    }
+
+    public function test_inactive_organization_types_are_not_publicly_visible(): void
+    {
+        $type = OrganizationType::create([
+            'name' => 'Inactive Agents',
+            'slug' => 'inactive-agents',
+            'is_active' => false,
+        ]);
+
+        $organization = Organization::create([
+            'type_id' => $type->id,
+            'name' => 'Hidden Agency',
+            'slug' => 'hidden-agency',
+            'abn' => '92345678901',
+        ]);
+
+        $this->getJson('/api/seeker/organizations/'.$organization->slug)->assertNotFound();
+        $this->getJson('/api/seeker/organizations')->assertJsonMissing(['slug' => 'hidden-agency']);
+    }
+
+    public function test_organization_rating_tracks_review_lifecycle(): void
+    {
+        $type = OrganizationType::create(['name' => 'Rating Agents', 'slug' => 'rating-agents']);
+        $organization = Organization::create([
+            'type_id' => $type->id,
+            'name' => 'Rating Agency',
+            'slug' => 'rating-agency',
+            'abn' => '93345678901',
+        ]);
+        $reviewer = User::create([
+            'name' => 'Rating Reviewer',
+            'email' => 'rating-reviewer@example.com',
+            'password_hash' => 'password',
+        ]);
+
+        $review = Review::create([
+            'user_id' => $reviewer->id,
+            'organization_id' => $organization->id,
+            'rating' => 5,
+            'comment' => 'Excellent.',
+        ]);
+        $this->assertSame(5.0, (float) $organization->fresh()->avg_org_rating);
+
+        $review->update(['rating' => 3]);
+        $this->assertSame(3.0, (float) $organization->fresh()->avg_org_rating);
+
+        $review->delete();
+        $this->assertSame(0.0, (float) $organization->fresh()->avg_org_rating);
+
+        $review->restore();
+        $this->assertSame(3.0, (float) $organization->fresh()->avg_org_rating);
+    }
+
+    public function test_soft_deactivated_organizations_are_not_publicly_visible(): void
+    {
+        $type = OrganizationType::create([
+            'name' => 'Builders',
+            'slug' => 'builders',
+            'is_active' => true,
+        ]);
+
+        $organization = Organization::create([
+            'type_id' => $type->id,
+            'name' => 'Deactivated Builder',
+            'slug' => 'deactivated-builder',
+            'abn' => '92345678902',
+        ]);
+        $organization->delete();
+
+        $this->getJson('/api/seeker/organizations/deactivated-builder')->assertNotFound();
     }
 
     public function test_seeker_can_create_guest_inquiry(): void
@@ -380,6 +511,8 @@ class SeekerApiTest extends TestCase
             'organization_id' => $organization->id,
             'rating' => 5,
         ]);
+
+        $this->assertSame(5.0, (float) $organization->fresh()->avg_org_rating);
     }
 
     public function test_admin_can_register_and_receive_bearer_token(): void

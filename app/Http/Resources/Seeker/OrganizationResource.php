@@ -51,6 +51,17 @@ class OrganizationResource extends JsonResource
             'banner_url' => $this->mediaUrl($request, $this->banner_url, 'banner'),
             'abn' => $this->abn,
             'rating' => (float) $this->avg_org_rating,
+            'reviews_count' => $this->relationLoaded('reviews')
+                ? $this->reviews->count()
+                : (int) ($this->reviews_count ?? 0),
+            'reviews' => $this->whenLoaded('reviews', fn (): array => $this->reviews
+                ->map(fn ($review): array => [
+                    'id' => $review->id,
+                    'author' => $review->user?->display_name ?: $review->user?->name ?: 'Briksy customer',
+                    'context' => $review->propertyListing?->title,
+                    'rating' => (int) $review->rating,
+                    'text' => $review->comment,
+                ])->values()->all()),
             'ranking_priority' => $this->ranking_priority,
             'is_verified' => $verifiedBadgeEntitled && (bool) $this->is_verified,
             'verified_badge_entitled' => $verifiedBadgeEntitled,
@@ -59,6 +70,7 @@ class OrganizationResource extends JsonResource
             'website' => $this->website,
             'social_links' => $this->social_links ?? [],
             'service_areas' => $this->service_areas ?? [],
+            'opening_hours' => $this->opening_hours,
             'intro_video_url' => $this->intro_video_url,
             'reel_urls' => $this->reel_urls ?? [],
             'shorts' => $this->whenLoaded('marketingReels', fn (): array => MarketingReelResource::collection($this->marketingReels)->resolve()),

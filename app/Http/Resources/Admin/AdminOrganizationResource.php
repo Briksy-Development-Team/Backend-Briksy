@@ -62,6 +62,7 @@ class AdminOrganizationResource extends JsonResource
             'website' => $this->website,
             'social_links' => $this->social_links ?? [],
             'service_areas' => $this->service_areas ?? [],
+            'opening_hours' => $this->opening_hours,
             'intro_video_url' => $this->intro_video_url,
             'reel_urls' => $this->reel_urls ?? [],
             'shorts' => $this->whenLoaded('marketingReels', fn (): array => MarketingReelResource::collection($this->marketingReels)->resolve()),

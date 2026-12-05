@@ -24,7 +24,7 @@ class ServicePlanLimitEnforcementTest extends TestCase
         Sanctum::actingAs($admin, ['admin']);
 
         $payload = [
-            'name' => 'Landscapers',
+            'name' => 'Plan Limit Landscapers',
             'category' => 'Landscapers',
             'description' => 'Image limit test',
             'is_active' => '1',
@@ -34,8 +34,8 @@ class ServicePlanLimitEnforcementTest extends TestCase
             ),
         ];
 
-        $this->post('/api/admin/services', $payload)->assertCreated();
-        $service = Service::query()->where('name', 'Landscapers')->latest()->firstOrFail();
+        $createResponse = $this->post('/api/admin/services', $payload)->assertCreated();
+        $service = Service::query()->findOrFail($createResponse->json('data.id'));
         $this->assertSame(6, $service->media()->where('media_type', 'image')->count());
 
         $this->post('/api/admin/services/'.$service->generated_id, [

@@ -62,6 +62,7 @@ class Organization extends Model
         'website',
         'social_links',
         'service_areas',
+        'opening_hours',
         'intro_video_url',
         'reel_urls',
     ];
@@ -79,6 +80,7 @@ class Organization extends Model
             'subscription_activated_at' => 'datetime',
             'social_links' => 'array',
             'service_areas' => 'array',
+            'opening_hours' => 'array',
             'reel_urls' => 'array',
             'latitude' => 'float',
             'longitude' => 'float',
@@ -126,6 +128,11 @@ class Organization extends Model
     public function inquiries(): HasMany
     {
         return $this->hasMany(Inquiry::class, 'organization_id');
+    }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class, 'organization_id')->latest();
     }
 
     public function organizationType(): BelongsTo

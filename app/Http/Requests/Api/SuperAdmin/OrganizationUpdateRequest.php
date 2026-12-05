@@ -7,6 +7,10 @@ use Illuminate\Validation\Rule;
 
 class OrganizationUpdateRequest extends FormRequest
 {
+    private const OPENING_HOUR_DAYS = [
+        'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    ];
+
     public function authorize(): bool
     {
         return true;
@@ -48,9 +52,70 @@ class OrganizationUpdateRequest extends FormRequest
             'social_links.*' => ['nullable', 'url', 'max:500'],
             'service_areas' => ['nullable', 'array', 'max:50'],
             'service_areas.*' => ['string', 'max:100'],
+            'opening_hours' => ['nullable', 'array'],
+            'opening_hours.*' => ['nullable', 'array'],
+            'opening_hours.*.closed' => ['sometimes', 'boolean'],
+            'opening_hours.*.intervals' => ['nullable', 'array', 'max:4'],
+            'opening_hours.*.intervals.*' => ['array'],
+            'opening_hours.*.intervals.*.open' => ['required_with:opening_hours.*.intervals', 'date_format:H:i'],
+            'opening_hours.*.intervals.*.close' => ['required_with:opening_hours.*.intervals', 'date_format:H:i'],
             'intro_video_url' => ['nullable', 'url', 'max:1000'],
             'reel_urls' => ['nullable', 'array', 'max:10'],
             'reel_urls.*' => ['url', 'max:1000'],
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator): void {
+            $openingHours = $this->input('opening_hours');
+
+            if (!is_array($openingHours)) {
+                return;
+            }
+
+            foreach ($openingHours as $day => $configuration) {
+                if (!in_array($day, self::OPENING_HOUR_DAYS, true)) {
+                    $validator->errors()->add("opening_hours.{$day}", 'The opening-hours day is invalid.');
+                    continue;
+                }
+
+                if (!is_array($configuration) || (bool) ($configuration['closed'] ?? false)) {
+                    continue;
+                }
+
+                $intervals = $configuration['intervals'] ?? [];
+                if (!is_array($intervals)) {
+                    continue;
+                }
+
+                $normalised = [];
+                foreach ($intervals as $index => $interval) {
+                    if (!is_array($interval) || !isset($interval['open'], $interval['close'])) {
+                        continue;
+                    }
+
+                    if ($interval['open'] >= $interval['close']) {
+                        $validator->errors()->add(
+                            "opening_hours.{$day}.intervals.{$index}",
+                            'The opening time must be before the closing time.'
+                        );
+                    }
+
+                    $normalised[] = [$interval['open'], $interval['close'], $index];
+                }
+
+                usort($normalised, static fn (array $left, array $right): int => strcmp($left[0], $right[0]));
+                foreach (array_slice($normalised, 1) as $position => [$open, $close, $index]) {
+                    $previous = $normalised[$position];
+                    if ($open < $previous[1]) {
+                        $validator->errors()->add(
+                            "opening_hours.{$day}.intervals.{$index}",
+                            'Opening-hour intervals must not overlap.'
+                        );
+                    }
+                }
+            }
+        });
     }
 }

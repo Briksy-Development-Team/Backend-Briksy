@@ -143,4 +143,70 @@ class CommerceModulesTest extends TestCase
         $this->getJson("/api/admin/orders/{$otherOrder->id}")
             ->assertNotFound();
     }
+
+    public function test_admin_can_save_multiple_opening_hour_intervals_and_clear_them(): void
+    {
+        $this->seed();
+        $admin = User::query()->where('email', 'harborview-realty@brisky.example')->firstOrFail();
+        Sanctum::actingAs($admin, ['admin']);
+
+        $payload = [
+            'opening_hours' => [
+                'monday' => [
+                    'closed' => false,
+                    'intervals' => [
+                        ['open' => '09:00', 'close' => '12:00'],
+                        ['open' => '13:00', 'close' => '17:00'],
+                    ],
+                ],
+            ],
+        ];
+
+        $this->putJson("/api/admin/businesses/{$admin->organization_id}", $payload)->assertOk();
+        $this->assertDatabaseHas('organizations', [
+            'id' => $admin->organization_id,
+            'opening_hours' => json_encode($payload['opening_hours']),
+        ]);
+
+        $this->putJson("/api/admin/businesses/{$admin->organization_id}", ['opening_hours' => null])->assertOk();
+        $this->assertDatabaseHas('organizations', [
+            'id' => $admin->organization_id,
+            'opening_hours' => null,
+        ]);
+    }
+
+    public function test_opening_hours_reject_unknown_days_invalid_ranges_and_overlaps(): void
+    {
+        $this->seed();
+        $admin = User::query()->where('email', 'harborview-realty@brisky.example')->firstOrFail();
+        Sanctum::actingAs($admin, ['admin']);
+        $url = "/api/admin/businesses/{$admin->organization_id}";
+
+        $this->putJson($url, [
+            'opening_hours' => ['funday' => ['intervals' => [['open' => '09:00', 'close' => '17:00']]]],
+        ])->assertUnprocessable();
+
+        $this->putJson($url, [
+            'opening_hours' => ['monday' => ['intervals' => [['open' => '17:00', 'close' => '09:00']]]],
+        ])->assertUnprocessable();
+
+        $this->putJson($url, [
+            'opening_hours' => ['monday' => ['intervals' => [
+                ['open' => '09:00', 'close' => '13:00'],
+                ['open' => '12:00', 'close' => '17:00'],
+            ]]],
+        ])->assertUnprocessable();
+    }
+
+    public function test_admin_cannot_update_another_organisations_opening_hours(): void
+    {
+        $this->seed();
+        $admin = User::query()->where('email', 'harborview-realty@brisky.example')->firstOrFail();
+        $otherOrganization = Organization::query()->whereKeyNot($admin->organization_id)->firstOrFail();
+        Sanctum::actingAs($admin, ['admin']);
+
+        $this->putJson("/api/admin/businesses/{$otherOrganization->id}", [
+            'opening_hours' => ['monday' => ['intervals' => [['open' => '09:00', 'close' => '17:00']]]],
+        ])->assertForbidden();
+    }
 }

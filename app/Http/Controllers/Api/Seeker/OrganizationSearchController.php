@@ -18,6 +18,7 @@ class OrganizationSearchController extends Controller
     public function index(OrganizationIndexRequest $request)
     {
         $query = Organization::query()
+            ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->where('is_active', true))
             ->with(['organizationType', 'currentSubscription.plan', 'services.media', 'ownedServices.media', 'serviceGroups']);
 
         if ($viewerId = $request->user('sanctum')?->id) {
@@ -101,7 +102,18 @@ class OrganizationSearchController extends Controller
 
     public function show(Organization $organization)
     {
-        $organization->load(['organizationType', 'currentSubscription.plan', 'services.media', 'ownedServices.media', 'serviceGroups', 'marketingReels']);
+        abort_unless($organization->organizationType?->is_active ?? true, 404);
+
+        $organization->load([
+            'organizationType',
+            'currentSubscription.plan',
+            'services.media',
+            'ownedServices.media',
+            'serviceGroups',
+            'marketingReels',
+            'reviews.user',
+            'reviews.propertyListing',
+        ]);
         $this->recordVisit($organization, request());
 
         return $this->success(

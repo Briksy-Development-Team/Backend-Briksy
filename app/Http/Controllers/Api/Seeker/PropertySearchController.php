@@ -22,7 +22,10 @@ class PropertySearchController extends Controller
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);
         }
 
-        ApiQueryBuilder::applySearch($query, $request->search(), ['title', 'description', 'suburb', 'postcode']);
+        // Search terms from the public website are also used by region/state
+        // breadcrumbs (for example, `q=WA`). Include the listing state so
+        // those links return the matching properties instead of an empty set.
+        ApiQueryBuilder::applySearch($query, $request->search(), ['title', 'description', 'suburb', 'state', 'postcode']);
         ApiQueryBuilder::applyExactFilters($query, [
             'suburb' => $request->input('suburb'),
             'postcode' => $request->input('postcode'),

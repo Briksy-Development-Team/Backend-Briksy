@@ -38,7 +38,7 @@ class CheckoutInvitationController extends Controller
             'address' => ['required', 'string', 'max:255'],
             'state' => ['required', 'string', 'max:50'],
             'postcode' => ['required', 'string', 'max:10'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'addons' => ['nullable', 'array'],
             'addons.*.addon_id' => ['required', 'uuid', 'exists:addons,id'],
             'addons.*.quantity' => ['nullable', 'integer', 'min:1'],
@@ -93,7 +93,11 @@ class CheckoutInvitationController extends Controller
             'message' => ['required', 'string', 'max:5000'],
         ]);
         $plan = SubscriptionPlan::query()->findOrFail($data['plan_id']);
-        abort_unless($plan->is_active && $plan->show_price === false, 422, 'This plan does not require a sales enquiry.');
+        // A pricing-page contact form is a sales lead, not a checkout attempt.
+        // It must remain available for checkout-enabled plans as well, because
+        // the pricing page's "Talk to Our Team" action can be used before a
+        // customer is ready to purchase.
+        abort_unless($plan->is_active, 422, 'This plan is no longer available.');
         $user = $request->user('sanctum');
         $inquiry = Inquiry::query()->create([
             'reference_no' => app(DynamicIdGeneratorService::class)->generate('inquiries'),

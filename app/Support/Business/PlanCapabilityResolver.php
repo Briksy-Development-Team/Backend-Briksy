@@ -7,6 +7,7 @@ use App\Models\Service;
 use App\Models\ServiceCategory;
 use App\Models\Organization;
 use App\Models\User;
+use App\Models\SubscriptionAddon;
 use Illuminate\Support\Collection;
 
 final class PlanCapabilityResolver
@@ -101,6 +102,37 @@ final class PlanCapabilityResolver
         );
     }
 
+    public function organizationAddonFeatureEnabled(Organization $organization, string $featureKey): bool
+    {
+        $subscription = $organization->relationLoaded('currentSubscription')
+            ? $organization->getRelation('currentSubscription')
+            : $organization->currentSubscription()->with('addons.addon')->first();
+
+        if (!$subscription || !in_array($subscription->status, ['active', 'trialing'], true)) {
+            return false;
+        }
+
+        if (($subscription->current_period_start?->isFuture() ?? false)
+            || ($subscription->current_period_end?->isPast() ?? false)) {
+            return false;
+        }
+
+        $normalizedFeatureKey = strtolower(trim($featureKey));
+        $normalizedSlug = str_replace('_', '-', $normalizedFeatureKey);
+
+        return $subscription->addons
+            ->loadMissing('addon')
+            ->contains(function (SubscriptionAddon $subscriptionAddon) use ($normalizedFeatureKey, $normalizedSlug): bool {
+                $addon = $subscriptionAddon->addon;
+                if (!$addon) {
+                    return false;
+                }
+
+                return in_array(strtolower(trim((string) $addon->feature_key)), [$normalizedFeatureKey, $normalizedSlug], true)
+                    || in_array(strtolower(trim((string) $addon->slug)), [$normalizedFeatureKey, $normalizedSlug], true);
+            });
+    }
+
     public function feature(User $user, string $name): array
     {
         $plan = $this->plan($user);
@@ -126,6 +158,29 @@ final class PlanCapabilityResolver
                 ->contains(fn (array $item): bool => strcasecmp((string) ($item['name'] ?? ''), $alias) === 0)) {
                 return ['key' => $key, 'configured' => true] + $feature;
             }
+        }
+
+        $normalizedKey = strtolower(trim($key));
+        $addon = $user->organization?->currentSubscription?->addons?->first(function ($subscriptionAddon) use ($normalizedKey): bool {
+            $addon = $subscriptionAddon->addon;
+            if (!$addon) {
+                return false;
+            }
+
+            return in_array($normalizedKey, [
+                strtolower(trim((string) $addon->feature_key)),
+                strtolower(trim((string) $addon->slug)),
+            ], true);
+        });
+
+        if ($addon) {
+            return [
+                'key' => $key,
+                'configured' => true,
+                'name' => $addon->addon->name,
+                'enabled' => true,
+                'value' => null,
+            ];
         }
 
         return [
@@ -155,7 +210,12 @@ final class PlanCapabilityResolver
         $status = $isGlobal
             ? 'active'
             : ($user->subscriptionStatus());
-        $active = $isGlobal || in_array($status, ['active', 'trialing'], true);
+        $subscriptionInPeriod = $subscription
+            && (!$subscription->current_period_start || now()->greaterThanOrEqualTo($subscription->current_period_start))
+            && (!$subscription->current_period_end || now()->lessThanOrEqualTo($subscription->current_period_end));
+        $active = $isGlobal
+            || ($status === 'trialing' && $user->isTrialActive())
+            || ($status === 'active' && $subscriptionInPeriod);
         $plan = $organization?->plan;
 
         $features = [];
@@ -166,6 +226,22 @@ final class PlanCapabilityResolver
                 'value' => $active ? $feature['value'] : null,
                 'configured' => (bool) ($feature['configured'] ?? false),
             ];
+        }
+
+        $activeAddons = $subscription?->addons?->loadMissing('addon') ?? collect();
+        foreach ($activeAddons as $subscriptionAddon) {
+            $addon = $subscriptionAddon->addon;
+            if (!$addon) {
+                continue;
+            }
+
+            foreach (array_filter([$addon->feature_key, $addon->slug]) as $addonKey) {
+                $features[strtolower((string) $addonKey)] = [
+                    'enabled' => $active,
+                    'value' => null,
+                    'configured' => true,
+                ];
+            }
         }
 
         // Every Buyers Agent tier includes the agency profile and its logo/banner
@@ -203,11 +279,15 @@ final class PlanCapabilityResolver
                     ? (($this->featureByKey($user, 'property_listings')['value'] ?? null) !== null
                         ? (int) $this->featureByKey($user, 'property_listings')['value']
                         : (int) ($plan?->property_limit ?? 0))
+                        + (int) $activeAddons->filter(fn ($item): bool => $item->addon?->feature_key === 'property_management')
+                            ->sum(fn ($item): int => (int) data_get($item->addon?->limits, 'properties', 0))
                     : 0,
                 'staff_members' => $active
                     ? (($this->featureByKey($user, 'staff_members')['value'] ?? null) !== null
                         ? (int) $this->featureByKey($user, 'staff_members')['value']
                         : (int) ($plan?->staff_seat_limit ?? 0))
+                        + (int) $activeAddons->filter(fn ($item): bool => $item->addon?->feature_key === 'user_management')
+                            ->sum(fn ($item): int => (int) data_get($item->addon?->limits, 'employees', 0))
                     : 0,
                 'active_services' => $features['active_services']['value'],
                 'images' => $features['maximum_images']['value'],
@@ -239,6 +319,17 @@ final class PlanCapabilityResolver
     {
         $category = $this->category($user);
         $features = $this->enabledFeatures($user);
+        $addonKeys = $user->organization?->currentSubscription?->addons
+            ?->map(fn ($subscriptionAddon): array => [
+                strtolower(trim((string) $subscriptionAddon->addon?->feature_key)),
+                strtolower(trim((string) $subscriptionAddon->addon?->slug)),
+            ])
+            ->flatten()
+            ->filter()
+            ->unique()
+            ->values()
+            ->all() ?? [];
+        $hasAddon = static fn (string $key): bool => in_array(strtolower($key), $addonKeys, true);
 
         // Compatibility for pre-taxonomy tenant accounts created during the
         // trial flow. Canonical four-category accounts always require a plan
@@ -247,7 +338,7 @@ final class PlanCapabilityResolver
 
         return match ($category) {
             'real-estate' => [
-                'property_management' => $legacyTrial || isset($features['Property Listings']),
+                'property_management' => $legacyTrial || isset($features['Property Listings']) || $hasAddon('property_management'),
                 'property_map' => $legacyTrial || isset($features['Map and List Views']),
                 'property_enquiries' => $legacyTrial || isset($features['Buyer Enquiry Forms']),
                 'analytics' => isset($features['Analytics Dashboard']),
@@ -271,8 +362,8 @@ final class PlanCapabilityResolver
                 'analytics' => isset($features['Analytics Dashboard']),
             ],
             'trades-professionals' => [
-                'business_profile' => $legacyTrial || isset($features['Business Profile']),
-                'service_enquiry' => $legacyTrial || isset($features['Lead History']) || isset($features['Service Enquiry']),
+                'business_profile' => $legacyTrial || isset($features['Business Profile']) || $hasAddon('branding') || $hasAddon('service_management'),
+                'service_enquiry' => $legacyTrial || isset($features['Lead History']) || isset($features['Service Enquiry']) || $hasAddon('service_management'),
                 'service_areas' => $legacyTrial || isset($features['Service Areas']),
                 'service_categories' => $legacyTrial || isset($features['Service Categories']),
                 'service_map' => $legacyTrial || isset($features['Map and List Views']),
@@ -289,7 +380,11 @@ final class PlanCapabilityResolver
     public function serviceCatalog(User $user): Collection
     {
         if ($user->isSuperAdmin() || $user->isGlobalStaff()) {
-            return Service::query()->where('is_active', true)->orderBy('name')->get();
+            return Service::query()
+                ->where('is_active', true)
+                ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->whereIn('slug', ['trades-professionals', 'solo-traders']))
+                ->orderBy('name')
+                ->get();
         }
 
         return $user->organization ? $this->serviceCatalogForOrganization($user->organization) : collect();
@@ -297,6 +392,11 @@ final class PlanCapabilityResolver
 
     public function serviceCatalogForOrganization(Organization $organization): Collection
     {
+        $organization->loadMissing('organizationType');
+        if (!in_array($organization->organizationType?->slug, ['trades-professionals', 'solo-traders'], true)) {
+            return collect();
+        }
+
         $subscription = $organization->currentSubscription;
         $active = in_array($subscription?->status, ['active', 'trialing'], true)
             || ($organization->trial_ends_at && now()->lessThanOrEqualTo($organization->trial_ends_at));

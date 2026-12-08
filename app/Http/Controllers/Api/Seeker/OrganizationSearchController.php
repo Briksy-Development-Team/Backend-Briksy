@@ -8,6 +8,7 @@ use App\Http\Resources\Seeker\OrganizationResource;
 use App\Models\Organization;
 use App\Models\BuilderProject;
 use App\Models\ServiceCategory;
+use App\Models\SubscriptionAddon;
 use App\Models\VisitorLog;
 use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Http\Request;
@@ -19,7 +20,7 @@ class OrganizationSearchController extends Controller
     {
         $query = Organization::query()
             ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->where('is_active', true))
-            ->with(['organizationType', 'currentSubscription.plan', 'services.media', 'ownedServices.media', 'serviceGroups']);
+            ->with(['organizationType', 'currentSubscription.plan', 'currentSubscription.addons.addon', 'services.media', 'ownedServices.media', 'serviceGroups']);
 
         if ($viewerId = $request->user('sanctum')?->id) {
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);
@@ -66,6 +67,7 @@ class OrganizationSearchController extends Controller
             $query->where('is_verified', true);
         }
 
+        $this->applyExclusiveOrdering($query);
         $this->applyNearbyOrdering($query, $request);
 
         if ($request->filled('sort')) {
@@ -98,6 +100,31 @@ class OrganizationSearchController extends Controller
         }
 
         $query->orderBy('distance_km');
+    }
+
+    private function applyExclusiveOrdering(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $exclusive = SubscriptionAddon::query()
+            ->join('subscriptions', 'subscriptions.id', '=', 'subscription_addons.subscription_id')
+            ->join('addons', 'addons.id', '=', 'subscription_addons.addon_id')
+            ->whereColumn('subscriptions.organization_id', 'organizations.id')
+            ->whereIn('subscriptions.status', ['active', 'trialing'])
+            ->where(function ($addonQuery): void {
+                $addonQuery->where('addons.feature_key', 'briksy_exclusive')
+                    ->orWhere('addons.slug', 'briksy-exclusive');
+            })
+            ->where(function ($periodQuery): void {
+                $periodQuery->whereNull('subscriptions.current_period_start')
+                    ->orWhere('subscriptions.current_period_start', '<=', now());
+            })
+            ->where(function ($periodQuery): void {
+                $periodQuery->whereNull('subscriptions.current_period_end')
+                    ->orWhere('subscriptions.current_period_end', '>=', now());
+            })
+            ->selectRaw('1')
+            ->limit(1);
+
+        $query->selectSub($exclusive, 'has_briksy_exclusive')->orderByDesc('has_briksy_exclusive');
     }
 
     public function show(Organization $organization)

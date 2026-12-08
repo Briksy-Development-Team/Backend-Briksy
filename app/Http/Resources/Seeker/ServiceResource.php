@@ -53,6 +53,9 @@ class ServiceResource extends JsonResource
             'shorts' => $this->whenLoaded('marketingReels', fn (): array => MarketingReelResource::collection($this->marketingReels)->resolve()),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
+            'is_briksy_exclusive' => $this->organization
+                ? $planCapabilities->organizationAddonFeatureEnabled($this->organization, 'briksy_exclusive')
+                : false,
         ];
     }
 

@@ -75,6 +75,7 @@ class OrganizationResource extends JsonResource
             'reel_urls' => $this->reel_urls ?? [],
             'shorts' => $this->whenLoaded('marketingReels', fn (): array => MarketingReelResource::collection($this->marketingReels)->resolve()),
             'is_favourite' => (bool) ($this->is_favourite ?? false),
+            'is_briksy_exclusive' => app(PlanCapabilityResolver::class)->organizationAddonFeatureEnabled($this->resource, 'briksy_exclusive'),
             'address' => $this->address,
             'state' => $this->state,
             'postcode' => $this->postcode,

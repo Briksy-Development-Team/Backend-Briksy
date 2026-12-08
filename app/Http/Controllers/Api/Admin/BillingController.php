@@ -28,6 +28,7 @@ use Stripe\Product;
 use Stripe\StripeClient;
 use App\Services\Webhooks\WebhookDispatcherService;
 use App\Support\Business\PlanCapabilityResolver;
+use App\Services\Billing\AddonCheckoutService;
 
 class BillingController extends Controller
 {
@@ -124,57 +125,44 @@ class BillingController extends Controller
             return response()->json(['success' => false, 'message' => 'Stripe is not configured.'], 422);
         }
 
+        abort_unless($subscription->stripe_subscription_id, 422, 'Your subscription is not ready for add-on changes yet.');
+
         $stripe = new StripeClient($stripeKey);
-        $recurring = $selected->filter(fn (array $item) => in_array($addons[$item['addon_id']]->pricing_type, ['monthly', 'yearly'], true));
-        $oneTime = $selected->filter(fn (array $item) => $addons[$item['addon_id']]->pricing_type === 'one_time');
-
-        if ($recurring->isNotEmpty()) {
-            abort_unless($subscription->stripe_subscription_id, 422, 'Your subscription is not ready for add-on changes yet.');
-            foreach ($recurring as $item) {
-                $addon = $addons[$item['addon_id']];
-                $interval = $addon->pricing_type === 'yearly' ? 'year' : 'month';
-                $price = $stripe->prices->create([
-                    'currency' => strtolower($addon->currency ?: 'AUD'),
-                    'unit_amount' => (int) round((float) ($interval === 'year' ? $addon->yearly_price : $addon->monthly_price) * 100),
-                    'recurring' => ['interval' => $interval],
-                    'product_data' => ['name' => $addon->name],
-                ]);
-                $stripe->subscriptionItems->create([
-                    'subscription' => $subscription->stripe_subscription_id,
-                    'price' => $price->id,
-                    'quantity' => $item['quantity'],
-                ]);
-                SubscriptionAddon::query()->updateOrCreate(
-                    ['subscription_id' => $subscription->id, 'addon_id' => $addon->id],
-                    ['quantity' => $item['quantity'], 'amount' => ((float) ($interval === 'year' ? $addon->yearly_price : $addon->monthly_price)) * $item['quantity'], 'billing_cycle' => $interval === 'year' ? 'yearly' : 'monthly', 'stripe_price_id' => $price->id],
-                );
-            }
+        $customerId = $organization->stripe_customer_id ?: $subscription->stripe_customer_id;
+        if (!$customerId) {
+            $customer = $stripe->customers->create(['name' => $organization->name, 'email' => $organization->contact_email, 'metadata' => ['organization_id' => $organization->id]]);
+            $customerId = $customer->id;
+            $organization->update(['stripe_customer_id' => $customerId]);
         }
 
-        $checkoutUrl = null;
-        if ($oneTime->isNotEmpty()) {
-            $customerId = $organization->stripe_customer_id ?: $subscription->stripe_customer_id;
-            if (!$customerId) {
-                $customer = $stripe->customers->create(['name' => $organization->name, 'email' => $organization->contact_email, 'metadata' => ['organization_id' => $organization->id]]);
-                $customerId = $customer->id;
-                $organization->update(['stripe_customer_id' => $customerId]);
-            }
-            $lineItems = $oneTime->map(function (array $item) use ($addons): array {
-                $addon = $addons[$item['addon_id']];
-                return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $addon->one_time_price * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
-            })->values()->all();
-            $session = $stripe->checkout->sessions->create([
-                'mode' => 'payment',
-                'customer' => $customerId,
-                'line_items' => $lineItems,
-                'success_url' => config('services.stripe.success_url'),
-                'cancel_url' => config('services.stripe.cancel_url'),
-                'metadata' => ['organization_id' => $organization->id, 'addon_purchase' => '1'],
-            ]);
-            $checkoutUrl = $session->url;
-        }
+        $lineItems = $selected->map(function (array $item) use ($addons): array {
+            $addon = $addons[$item['addon_id']];
+            $amount = match ($addon->pricing_type) {
+                'monthly' => $addon->monthly_price,
+                'yearly' => $addon->yearly_price,
+                'one_time' => $addon->one_time_price,
+                default => null,
+            };
+            abort_unless($amount !== null && (float) $amount > 0, 422, "Add-on {$addon->name} does not have a purchasable price.");
+            return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $amount * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
+        })->values()->all();
 
-        return $this->success(['checkout_url' => $checkoutUrl], 'Add-ons purchased successfully.');
+        $session = $stripe->checkout->sessions->create([
+            'mode' => 'payment',
+            'customer' => $customerId,
+            'line_items' => $lineItems,
+            'payment_intent_data' => ['setup_future_usage' => 'off_session'],
+            'success_url' => config('services.stripe.success_url'),
+            'cancel_url' => config('services.stripe.cancel_url'),
+            'metadata' => [
+                'organization_id' => $organization->id,
+                'addon_purchase' => '1',
+                'addons' => $selected->toJson(),
+                'currency' => strtoupper((string) ($addons->first()->currency ?? config('services.stripe.currency', 'AUD'))),
+            ],
+        ]);
+
+        return $this->success(['checkout_url' => $session->url, 'checkout_session_id' => $session->id], 'Add-on checkout session created successfully.');
     }
 
     public function checkout(BillingCheckoutRequest $request): JsonResponse
@@ -196,6 +184,20 @@ class BillingController extends Controller
 
         $billingCycle = $this->normalizeBillingCycle($validated['billing_cycle']);
         $selectedAddons = $this->normalizeSelectedAddons($validated);
+        $previousSubscription = $organization->subscriptions()
+            ->with('addons.addon')
+            ->latest()
+            ->first();
+        $previousRecurringAddons = $previousSubscription?->addons
+            ->filter(fn (SubscriptionAddon $addon): bool => in_array($addon->billing_cycle, ['monthly', 'yearly'], true))
+            ->map(fn (SubscriptionAddon $addon): array => [
+                'addon_id' => $addon->addon_id,
+                'quantity' => (int) $addon->quantity,
+            ]) ?? collect();
+        $selectedAddons = $previousRecurringAddons
+            ->concat($selectedAddons)
+            ->unique('addon_id')
+            ->values();
         $addonIds = $selectedAddons->pluck('addon_id')->unique()->values()->all();
         $addons = Addon::query()->whereIn('id', $addonIds)->where('is_active', true)->get()->keyBy('id');
         if ($addons->count() !== count($addonIds)) {
@@ -447,8 +449,35 @@ class BillingController extends Controller
             'user_id' => $request->user()?->id,
         ]);
         $checkoutSession = $stripe->checkout->sessions->retrieve($checkoutSessionId, [
-            'expand' => ['subscription'],
+            'expand' => ['subscription', 'payment_intent.payment_method'],
         ]);
+
+        if ($checkoutSession->status === 'complete' && data_get($checkoutSession->metadata, 'addon_purchase') === '1') {
+            abort_unless($checkoutSession->customer === $organization->stripe_customer_id, 403, 'This checkout session does not belong to your organization.');
+            app(AddonCheckoutService::class)->complete($checkoutSession, $organization->fresh(['currentSubscription']), $stripe);
+            $organization->load(['plan', 'currentSubscription']);
+            $paymentIntent = is_object($checkoutSession->payment_intent) ? $checkoutSession->payment_intent : null;
+            $paymentMethod = is_object($paymentIntent?->payment_method ?? null) ? $paymentIntent->payment_method : null;
+            $paymentMethodLabel = collect([
+                strtoupper((string) ($paymentMethod?->brand ?? $paymentMethod?->type ?? '')),
+                $paymentMethod?->last4,
+            ])->filter()->join(' • ') ?: null;
+
+            return $this->success([
+                'checkout_session_id' => $checkoutSessionId,
+                'checkout_status' => $checkoutSession->status,
+                'payment_status' => $checkoutSession->payment_status ?? null,
+                'subscription' => $this->subscriptionPayload($organization->currentSubscription?->loadMissing(['organization', 'plan', 'addons.addon'])),
+                'entitlements' => $this->planCapabilities->resolved($request->user()),
+                'stripe_details' => [
+                    'customer_id' => $checkoutSession->customer,
+                    'payment_method' => $paymentMethodLabel,
+                    'transaction_timestamp' => isset($paymentIntent?->created)
+                        ? Carbon::createFromTimestamp($paymentIntent->created)->toISOString()
+                        : null,
+                ],
+            ], 'Add-on checkout session verified successfully.');
+        }
 
         $subscription = null;
         $stripeSubscription = null;

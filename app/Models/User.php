@@ -128,7 +128,11 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($organization->plan_id && $organization->currentSubscription?->status === 'active') {
+        $subscription = $organization->currentSubscription;
+        if ($organization->plan_id
+            && $subscription?->status === 'active'
+            && (!$subscription->current_period_end || now()->lessThanOrEqualTo($subscription->current_period_end))
+            && (!$subscription->current_period_start || now()->greaterThanOrEqualTo($subscription->current_period_start))) {
             return true;
         }
 
@@ -161,8 +165,16 @@ class User extends Authenticatable
             return 'inactive';
         }
 
-        if ($organization->plan_id && $organization->currentSubscription?->status === 'active') {
+        $subscription = $organization->currentSubscription;
+        if ($organization->plan_id
+            && $subscription?->status === 'active'
+            && (!$subscription->current_period_end || now()->lessThanOrEqualTo($subscription->current_period_end))
+            && (!$subscription->current_period_start || now()->greaterThanOrEqualTo($subscription->current_period_start))) {
             return 'active';
+        }
+
+        if ($subscription?->current_period_end?->isPast()) {
+            return 'expired';
         }
 
         if ($this->isTrialActive()) {
@@ -174,10 +186,11 @@ class User extends Authenticatable
 
     public function subscriptionSummary(): array
     {
-        $this->loadMissing(['organization.plan', 'organization.currentSubscription.addons.addon']);
+        $this->loadMissing(['organization.plan', 'organization.currentSubscription.addons.addon', 'organization.subscriptions.addons.addon']);
 
         $currentSubscription = $this->organization?->currentSubscription;
-        $addons = $currentSubscription?->addons ?? collect();
+        $latestSubscription = $this->organization?->subscriptions?->sortByDesc('updated_at')->first();
+        $addons = $latestSubscription?->addons ?? $currentSubscription?->addons ?? collect();
 
         return [
             'status' => $this->subscriptionStatus(),
@@ -221,6 +234,14 @@ class User extends Authenticatable
         }
 
         $this->loadMissing(['organization.currentSubscription.addons.addon']);
+
+        $subscription = $this->organization?->currentSubscription;
+        if (!$subscription
+            || !in_array($subscription->status, ['active', 'trialing'], true)
+            || ($subscription->current_period_start?->isFuture() ?? false)
+            || ($subscription->current_period_end?->isPast() ?? false)) {
+            return false;
+        }
 
         $normalizedFeatureKey = strtolower(trim($featureKey));
         $normalizedSlug = str_replace('_', '-', $normalizedFeatureKey);

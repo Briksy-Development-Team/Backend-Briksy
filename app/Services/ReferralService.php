@@ -29,7 +29,10 @@ class ReferralService
 
     public function referralLink(Organization $organization): string
     {
-        $base = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', config('app.url'))), '/');
+        // Referral links must point to the public frontend, not the API or a
+        // stale legacy FRONTEND_URL value. Keep FRONTEND_URL as a fallback for
+        // older deployments that have not added FRONTEND_APP_URL yet.
+        $base = rtrim((string) env('FRONTEND_APP_URL', env('FRONTEND_URL', config('app.url'))), '/');
         $code = urlencode((string) $organization->referral_code);
 
         return "{$base}/auth/registration?ref={$code}";

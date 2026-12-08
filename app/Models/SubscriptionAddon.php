@@ -22,6 +22,7 @@ class SubscriptionAddon extends Model
         'amount',
         'billing_cycle',
         'stripe_price_id',
+        'stripe_checkout_session_id',
     ];
 
     protected function casts(): array

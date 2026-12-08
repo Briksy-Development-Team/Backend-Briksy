@@ -81,6 +81,9 @@ class PropertyListingResource extends JsonResource
             'full_address' => $this->full_address,
             'status' => $this->status,
             'is_favourite' => (bool) ($this->is_favourite ?? false),
+            'is_briksy_exclusive' => $this->organization
+                ? app(\App\Support\Business\PlanCapabilityResolver::class)->organizationAddonFeatureEnabled($this->organization, 'briksy_exclusive')
+                : false,
             'listing_purpose' => $this->listing_purpose,
             'transaction_status' => $this->transaction_status,
             'is_auction' => (bool) $this->is_auction,

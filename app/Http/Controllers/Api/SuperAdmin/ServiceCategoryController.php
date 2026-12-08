@@ -13,6 +13,10 @@ class ServiceCategoryController extends Controller
 {
     public function index(Request $request)
     {
+        if ($request->user() && !$request->user()->isSuperAdmin() && !$request->user()->isGlobalStaff()) {
+            $this->assertTradeOrganization($request);
+        }
+
         $request->validate([
             'search' => ['nullable', 'string', 'max:120'],
             'sort' => ['nullable', 'in:name,sort_order'],
@@ -45,6 +49,7 @@ class ServiceCategoryController extends Controller
 
     public function store(Request $request)
     {
+        $this->assertTradeOrganization($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['nullable', 'string', 'max:120', 'unique:service_categories,slug'],
@@ -58,6 +63,7 @@ class ServiceCategoryController extends Controller
 
     public function update(Request $request, ServiceCategory $serviceCategory)
     {
+        $this->assertTradeOrganization($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['nullable', 'string', 'max:120', 'unique:service_categories,slug,' . $serviceCategory->id],
@@ -72,7 +78,22 @@ class ServiceCategoryController extends Controller
 
     public function destroy(ServiceCategory $serviceCategory)
     {
+        $this->assertTradeOrganization(request());
         $serviceCategory->delete();
         return $this->success([], 'Service category deleted successfully.');
+    }
+
+    private function assertTradeOrganization(Request $request): void
+    {
+        $user = $request->user();
+        if (!$user || $user->isSuperAdmin() || $user->isGlobalStaff()) {
+            return;
+        }
+
+        abort_unless(
+            in_array($user->organization?->organizationType?->slug, ['trades-professionals', 'solo-traders'], true),
+            403,
+            'Service categories are available only to Trades & Professionals organizations.'
+        );
     }
 }

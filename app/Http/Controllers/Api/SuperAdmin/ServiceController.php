@@ -40,6 +40,7 @@ class ServiceController extends Controller
     public function index(ServiceIndexRequest $request): JsonResponse
     {
         $query = Service::query()
+            ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->whereIn('slug', ['trades-professionals', 'solo-traders']))
             ->with(['organizationType', 'organization', 'media', 'marketingReels'])
             ->withCount(['organizations', 'serviceGroups']);
 
@@ -93,6 +94,8 @@ class ServiceController extends Controller
 
     public function forOrganization(ServiceIndexRequest $request, Organization $organization): JsonResponse
     {
+        abort_unless(in_array($organization->organizationType?->slug, ['trades-professionals', 'solo-traders'], true), 404);
+
         $query = Service::query()
             ->where(function ($serviceQuery) use ($organization): void {
                 $serviceQuery
@@ -169,6 +172,7 @@ class ServiceController extends Controller
 
     public function store(ServiceStoreRequest $request): JsonResponse
     {
+        $this->assertTradeOrganization($request);
         $service = DB::transaction(function () use ($request): Service {
             $this->lockOrganizationForActiveService($request);
             $this->enforceServiceAreaActivationLimit($request);
@@ -231,6 +235,7 @@ class ServiceController extends Controller
     public function update(ServiceUpdateRequest $request, Service $service): JsonResponse
     {
         abort_unless($this->canAccessService($request, $service), 403);
+        $this->assertTradeOrganization($request, $service);
         DB::transaction(function () use ($request, $service): void {
             $this->lockOrganizationForActiveService($request, $service);
             $this->enforceServiceAreaActivationLimit($request, $service);
@@ -360,6 +365,20 @@ class ServiceController extends Controller
         $organizationId = $user->organization_id;
 
         return (bool) $organizationId && $service->organization_id === $organizationId;
+    }
+
+    private function assertTradeOrganization(Request $request, ?Service $service = null): void
+    {
+        $user = $request->user();
+        $organization = ($user?->isSuperAdmin() || $user?->isGlobalStaff())
+            ? Organization::query()->with('organizationType')->find($request->input('organization_id') ?? $service?->organization_id)
+            : $user?->organization?->loadMissing('organizationType');
+
+        abort_unless(
+            in_array($organization?->organizationType?->slug, ['trades-professionals', 'solo-traders'], true),
+            403,
+            'Services are available only to Trades & Professionals organizations.'
+        );
     }
 
     private function assertServiceAreaCapability(Request $request, ?Service $service = null): void

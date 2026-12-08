@@ -35,6 +35,7 @@ class ServiceMapService
     private function baseQuery(): Builder
     {
         return Service::query()
+            ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->whereIn('slug', ['trades-professionals', 'solo-traders']))
             ->select([
                 'id',
                 'organization_id',

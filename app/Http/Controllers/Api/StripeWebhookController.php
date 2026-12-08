@@ -11,6 +11,7 @@ use App\Models\SubscriptionAddon;
 use App\Models\SubscriptionEvent;
 use App\Models\SubscriptionPlan;
 use App\Services\Webhooks\WebhookDispatcherService;
+use App\Services\Billing\AddonCheckoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -84,6 +85,15 @@ class StripeWebhookController extends Controller
                         if ($invitation->inquiry_id) {
                             Inquiry::query()->whereKey($invitation->inquiry_id)->update(['status' => 'paid']);
                         }
+                    }
+                }
+
+                if (($metadata['addon_purchase'] ?? null) === '1' && $resolvedOrganizationId) {
+                    $organization = Organization::query()->find($resolvedOrganizationId);
+                    if ($organization) {
+                        $stripe = new StripeClient(config('services.stripe.secret'));
+                        $checkoutSession = $stripe->checkout->sessions->retrieve($object->id, ['expand' => ['payment_intent.payment_method']]);
+                        app(AddonCheckoutService::class)->complete($checkoutSession, $organization->fresh(['currentSubscription']), $stripe);
                     }
                 }
                 $subscriptionId = $object->subscription ?? null;

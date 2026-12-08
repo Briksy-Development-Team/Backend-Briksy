@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Controller;
 use App\Http\Requests\Api\Seeker\PropertyListingIndexRequest;
 use App\Http\Resources\Seeker\PropertyListingResource;
 use App\Models\PropertyListing;
+use App\Models\SubscriptionAddon;
 use App\Models\VisitorLog;
 use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Support\Facades\Schema;
@@ -16,7 +17,7 @@ class PropertySearchController extends Controller
     {
         $query = PropertyListing::query()
             ->visibleToSeekers()
-            ->with(['organization.organizationType', 'organization.currentSubscription.plan', 'creator', 'propertyType', 'media', 'marketingReels', 'features.group', 'offers' => fn ($offerQuery) => $offerQuery->where('is_active', true)->orderBy('sort_order')]);
+            ->with(['organization.organizationType', 'organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'creator', 'propertyType', 'media', 'marketingReels', 'features.group', 'offers' => fn ($offerQuery) => $offerQuery->where('is_active', true)->orderBy('sort_order')]);
 
         if ($viewerId = $request->user('sanctum')?->id) {
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);
@@ -75,6 +76,7 @@ class PropertySearchController extends Controller
         }
 
         $this->applyPropertyAttributeFilters($query, $request);
+        $this->applyExclusiveOrdering($query);
         $this->applyNearbyOrdering($query, $request);
 
         if ($request->filled('organization_slug')) {
@@ -125,11 +127,36 @@ class PropertySearchController extends Controller
         $query->orderBy('distance_km');
     }
 
+    private function applyExclusiveOrdering(\Illuminate\Database\Eloquent\Builder $query): void
+    {
+        $exclusive = SubscriptionAddon::query()
+            ->join('subscriptions', 'subscriptions.id', '=', 'subscription_addons.subscription_id')
+            ->join('addons', 'addons.id', '=', 'subscription_addons.addon_id')
+            ->whereColumn('subscriptions.organization_id', 'property_listings.org_id')
+            ->whereIn('subscriptions.status', ['active', 'trialing'])
+            ->where(function ($addonQuery): void {
+                $addonQuery->where('addons.feature_key', 'briksy_exclusive')
+                    ->orWhere('addons.slug', 'briksy-exclusive');
+            })
+            ->where(function ($periodQuery): void {
+                $periodQuery->whereNull('subscriptions.current_period_start')
+                    ->orWhere('subscriptions.current_period_start', '<=', now());
+            })
+            ->where(function ($periodQuery): void {
+                $periodQuery->whereNull('subscriptions.current_period_end')
+                    ->orWhere('subscriptions.current_period_end', '>=', now());
+            })
+            ->selectRaw('1')
+            ->limit(1);
+
+        $query->selectSub($exclusive, 'has_briksy_exclusive')->orderByDesc('has_briksy_exclusive');
+    }
+
     public function show(PropertyListing $propertyListing)
     {
         $query = PropertyListing::query()
             ->visibleToSeekers()
-            ->with(['organization.organizationType', 'organization.currentSubscription.plan', 'creator', 'propertyType', 'media', 'marketingReels', 'features.group', 'offers' => fn ($offerQuery) => $offerQuery->where('is_active', true)->orderBy('sort_order')]);
+            ->with(['organization.organizationType', 'organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'creator', 'propertyType', 'media', 'marketingReels', 'features.group', 'offers' => fn ($offerQuery) => $offerQuery->where('is_active', true)->orderBy('sort_order')]);
 
         if ($viewerId = request()->user('sanctum')?->id) {
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);

@@ -16,6 +16,11 @@ class SubscriptionResource extends JsonResource
                 'id' => $this->organization->id,
                 'name' => $this->organization->name,
                 'slug' => $this->organization->slug,
+                'type' => $this->organization->relationLoaded('organizationType') && $this->organization->organizationType ? [
+                    'name' => $this->organization->organizationType->name,
+                    'slug' => $this->organization->organizationType->slug,
+                    'module' => $this->organization->organizationType->module,
+                ] : null,
             ] : null),
             'plan' => $this->whenLoaded('plan', fn (): ?array => $this->plan ? [
                 'id' => $this->plan->id,

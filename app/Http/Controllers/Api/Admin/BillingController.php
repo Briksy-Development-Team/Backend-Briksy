@@ -99,6 +99,84 @@ class BillingController extends Controller
         ], 'Available add-ons retrieved successfully.');
     }
 
+    public function purchaseAddons(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'addons' => ['required', 'array', 'min:1'],
+            'addons.*.addon_id' => ['required', 'uuid', 'exists:addons,id'],
+            'addons.*.quantity' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $organization = $this->organization($request);
+        $subscription = $organization->currentSubscription;
+        abort_unless($subscription?->status === 'active', 422, 'An active subscription is required before purchasing add-ons.');
+
+        $selected = collect($validated['addons'])->map(fn (array $item): array => [
+            'addon_id' => $item['addon_id'],
+            'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+        ]);
+        $addons = Addon::query()->whereIn('id', $selected->pluck('addon_id'))->where('is_active', true)->get()->keyBy('id');
+        if ($addons->count() !== $selected->pluck('addon_id')->unique()->count()) {
+            return response()->json(['success' => false, 'message' => 'One or more selected add-ons are unavailable.'], 422);
+        }
+
+        $stripeKey = config('services.stripe.secret');
+        if (!$stripeKey || !class_exists(StripeClient::class)) {
+            return response()->json(['success' => false, 'message' => 'Stripe is not configured.'], 422);
+        }
+
+        $stripe = new StripeClient($stripeKey);
+        $recurring = $selected->filter(fn (array $item) => in_array($addons[$item['addon_id']]->pricing_type, ['monthly', 'yearly'], true));
+        $oneTime = $selected->filter(fn (array $item) => $addons[$item['addon_id']]->pricing_type === 'one_time');
+
+        if ($recurring->isNotEmpty()) {
+            abort_unless($subscription->stripe_subscription_id, 422, 'Your subscription is not ready for add-on changes yet.');
+            foreach ($recurring as $item) {
+                $addon = $addons[$item['addon_id']];
+                $interval = $addon->pricing_type === 'yearly' ? 'year' : 'month';
+                $price = $stripe->prices->create([
+                    'currency' => strtolower($addon->currency ?: 'AUD'),
+                    'unit_amount' => (int) round((float) ($interval === 'year' ? $addon->yearly_price : $addon->monthly_price) * 100),
+                    'recurring' => ['interval' => $interval],
+                    'product_data' => ['name' => $addon->name],
+                ]);
+                $stripe->subscriptionItems->create([
+                    'subscription' => $subscription->stripe_subscription_id,
+                    'price' => $price->id,
+                    'quantity' => $item['quantity'],
+                ]);
+                SubscriptionAddon::query()->updateOrCreate(
+                    ['subscription_id' => $subscription->id, 'addon_id' => $addon->id],
+                    ['quantity' => $item['quantity'], 'amount' => ((float) ($interval === 'year' ? $addon->yearly_price : $addon->monthly_price)) * $item['quantity'], 'billing_cycle' => $interval === 'year' ? 'yearly' : 'monthly', 'stripe_price_id' => $price->id],
+                );
+            }
+        }
+
+        $checkoutUrl = null;
+        if ($oneTime->isNotEmpty()) {
+            $customerId = $organization->stripe_customer_id ?: $subscription->stripe_customer_id;
+            if (!$customerId) {
+                $customer = $stripe->customers->create(['name' => $organization->name, 'email' => $organization->contact_email, 'metadata' => ['organization_id' => $organization->id]]);
+                $customerId = $customer->id;
+                $organization->update(['stripe_customer_id' => $customerId]);
+            }
+            $lineItems = $oneTime->map(function (array $item) use ($addons): array {
+                $addon = $addons[$item['addon_id']];
+                return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $addon->one_time_price * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
+            })->values()->all();
+            $session = $stripe->checkout->sessions->create([
+                'mode' => 'payment',
+                'customer' => $customerId,
+                'line_items' => $lineItems,
+                'success_url' => config('services.stripe.success_url'),
+                'cancel_url' => config('services.stripe.cancel_url'),
+                'metadata' => ['organization_id' => $organization->id, 'addon_purchase' => '1'],
+            ]);
+            $checkoutUrl = $session->url;
+        }
+
+        return $this->success(['checkout_url' => $checkoutUrl], 'Add-ons purchased successfully.');
+    }
+
     public function checkout(BillingCheckoutRequest $request): JsonResponse
     {
         $organization = $this->organization($request);
@@ -305,6 +383,49 @@ class BillingController extends Controller
         return $this->success([
             'subscriptions' => SubscriptionResource::collection($subscriptions)->resolve(),
         ], 'Subscription history retrieved successfully.');
+    }
+
+    public function invoices(Request $request): JsonResponse
+    {
+        $organization = $this->organization($request);
+        $subscription = $organization->currentSubscription;
+        $customerId = $organization->stripe_customer_id ?: $subscription?->stripe_customer_id;
+
+        if (!$customerId || !config('services.stripe.secret') || !class_exists(StripeClient::class)) {
+            return $this->success(['invoices' => []], 'Invoice history retrieved successfully.');
+        }
+
+        try {
+            $invoices = (new StripeClient(config('services.stripe.secret')))->invoices->all([
+                'customer' => $customerId,
+                'limit' => 100,
+            ]);
+
+            return $this->success([
+                'invoices' => collect($invoices->data)->map(fn ($invoice): array => [
+                    'id' => $invoice->id,
+                    'number' => $invoice->number,
+                    'status' => $invoice->status,
+                    'currency' => strtoupper((string) ($invoice->currency ?? 'AUD')),
+                    'subtotal' => ((float) ($invoice->subtotal ?? 0)) / 100,
+                    'total' => ((float) ($invoice->total ?? 0)) / 100,
+                    'amount_paid' => ((float) ($invoice->amount_paid ?? 0)) / 100,
+                    'created_at' => isset($invoice->created) ? Carbon::createFromTimestamp($invoice->created)->toISOString() : null,
+                    'period_start' => isset($invoice->period_start) ? Carbon::createFromTimestamp($invoice->period_start)->toISOString() : null,
+                    'period_end' => isset($invoice->period_end) ? Carbon::createFromTimestamp($invoice->period_end)->toISOString() : null,
+                    'invoice_pdf' => $invoice->invoice_pdf,
+                    'hosted_invoice_url' => $invoice->hosted_invoice_url,
+                ])->values()->all(),
+            ], 'Invoice history retrieved successfully.');
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to retrieve invoice history.', [
+                'organization_id' => $organization->id,
+                'customer_id' => $customerId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'Unable to retrieve invoice history.'], 502);
+        }
     }
 
     public function verifyCheckoutSession(Request $request, string $checkoutSessionId): JsonResponse

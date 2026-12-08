@@ -188,9 +188,11 @@ Route::prefix('admin')->group(function (): void {
         Route::get('current-subscription', [AdminBillingController::class, 'currentSubscription']);
         Route::get('plans', [AdminBillingController::class, 'plans']);
         Route::get('addons', [AdminBillingController::class, 'addons']);
+        Route::post('addons/purchase', [AdminBillingController::class, 'purchaseAddons']);
         Route::post('checkout', [AdminBillingController::class, 'checkout']);
         Route::get('checkout/{checkoutSessionId}', [AdminBillingController::class, 'verifyCheckoutSession']);
         Route::get('subscriptions', [AdminBillingController::class, 'subscriptions']);
+        Route::get('invoices', [AdminBillingController::class, 'invoices']);
     });
 
     Route::middleware(['auth:sanctum', 'role:admin,admin_staff', 'subscription'])->group(function (): void {
@@ -326,6 +328,7 @@ Route::prefix('admin')->group(function (): void {
         Route::get('staff/defaults', [AdminStaffController::class, 'defaults'])->middleware(['module:user_management', 'permission:user.view']);
         Route::get('staff', [AdminStaffController::class, 'index'])->middleware(['module:user_management', 'permission:user.view']);
         Route::post('staff', [AdminStaffController::class, 'store'])->middleware(['module:user_management', 'permission:user.create']);
+        Route::post('staff/bulk-delete', [AdminStaffController::class, 'bulkDestroy'])->middleware(['module:user_management', 'permission:user.delete']);
         Route::get('staff/{user}', [AdminStaffController::class, 'show'])->middleware(['module:user_management', 'permission:user.view']);
         Route::put('staff/{user}', [AdminStaffController::class, 'update'])->middleware(['module:user_management', 'permission:user.update']);
         Route::delete('staff/{user}', [AdminStaffController::class, 'destroy'])->middleware(['module:user_management', 'permission:user.delete']);
@@ -363,6 +366,7 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('staff/defaults', [StaffController::class, 'defaults'])->middleware('permission:user.view');
         Route::get('staff', [StaffController::class, 'index'])->middleware('permission:user.view');
         Route::post('staff', [StaffController::class, 'store'])->middleware('permission:user.create');
+        Route::post('staff/bulk-delete', [StaffController::class, 'bulkDestroy'])->middleware('permission:user.delete');
         Route::get('staff/{staff}', [StaffController::class, 'show'])->middleware('permission:user.view');
         Route::put('staff/{staff}', [StaffController::class, 'update'])->middleware('permission:user.update');
         Route::delete('staff/{staff}', [StaffController::class, 'destroy'])->middleware('permission:user.delete');

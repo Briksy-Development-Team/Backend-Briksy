@@ -200,6 +200,24 @@ class StaffController extends Controller
         return $this->success([], 'Staff member deleted successfully.');
     }
 
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['required', 'uuid'],
+        ]);
+        $staffMembers = User::query()
+            ->whereIn('id', $validated['ids'])
+            ->whereHas('roles', fn ($role) => $role->where('name', 'super_admin_employee'))
+            ->get();
+
+        foreach ($staffMembers as $staff) {
+            $staff->delete();
+        }
+
+        return $this->success(['deleted' => $staffMembers->count()], 'Selected staff members deleted successfully.');
+    }
+
     private function syncDirectPermissions(User $user, array $permissionNames): void
     {
         $this->permissionInheritance->syncSelection($user, $permissionNames);

@@ -26,7 +26,7 @@ class StaffUpdateRequest extends FormRequest
                 'max:150',
                 Rule::unique('users', 'email')->ignore($staff?->id),
             ],
-            'password' => ['nullable', Password::min(8)],
+            'password' => ['nullable', Password::min(8)->mixedCase()->numbers()->symbols()],
             'mobile_number' => [
                 'nullable',
                 'string',

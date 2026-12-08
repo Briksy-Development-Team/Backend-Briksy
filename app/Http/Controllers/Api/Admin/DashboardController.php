@@ -114,6 +114,12 @@ class DashboardController extends Controller
                     ->where('org_id', $organization->id)
                     ->whereBetween('created_at', [$start, $end])
                     ->count() : 0,
+                'active_properties' => $propertyWorkflow ? PropertyListing::query()
+                    ->where('org_id', $organization->id)
+                    ->where('status', PropertyWorkflow::STATUS_PUBLISHED)
+                    ->where('location_verified', true)
+                    ->whereBetween('created_at', [$start, $end])
+                    ->count() : 0,
                 'services' => $serviceWorkflow ? Service::query()
                     ->where('organization_id', $organization->id)
                     ->whereBetween('created_at', [$start, $end])

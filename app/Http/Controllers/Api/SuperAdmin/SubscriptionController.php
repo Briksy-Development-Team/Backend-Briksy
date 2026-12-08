@@ -15,7 +15,7 @@ class SubscriptionController extends Controller
 {
     public function index(SubscriptionIndexRequest $request): JsonResponse
     {
-        $query = Subscription::query()->with(['organization', 'plan', 'addons.addon']);
+        $query = Subscription::query()->with(['organization.organizationType', 'plan', 'addons.addon']);
         if ($request->search()) {
             $search = $request->search();
             $query->where(function (Builder $builder) use ($search): void {

@@ -18,6 +18,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rules\Password;
 
 class StaffController extends Controller
 {
@@ -135,7 +136,7 @@ class StaffController extends Controller
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'mobile_number' => ['nullable', 'string', 'max:30', 'unique:users,mobile_number'],
             'display_name' => ['nullable', 'string', 'max:120'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', Password::min(8)->mixedCase()->numbers()->symbols()],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'exists:permissions,name'],
         ]);
@@ -235,7 +236,7 @@ class StaffController extends Controller
             'email' => ['sometimes', 'email', 'max:150', 'unique:users,email,' . $user->id],
             'mobile_number' => ['nullable', 'string', 'max:30', 'unique:users,mobile_number,' . $user->id],
             'display_name' => ['nullable', 'string', 'max:120'],
-            'password' => ['nullable', 'string', 'min:8'],
+            'password' => ['nullable', Password::min(8)->mixedCase()->numbers()->symbols()],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'exists:permissions,name'],
         ]);
@@ -315,6 +316,33 @@ class StaffController extends Controller
         );
 
         return $this->success([], 'Staff member deleted successfully.');
+    }
+
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['required', 'uuid'],
+        ]);
+        $organizationId = $request->user()?->organization_id;
+        $staffMembers = User::query()
+            ->whereIn('id', $validated['ids'])
+            ->where('organization_id', $organizationId)
+            ->whereHas('roles', static fn ($roleQuery) => $roleQuery->whereIn('roles.name', ['admin', 'admin_staff']))
+            ->get();
+
+        foreach ($staffMembers as $staff) {
+            $staff->delete();
+            $this->webhookDispatcher->dispatch(
+                'user.deleted',
+                ['user_id' => $staff->id, 'email' => $staff->email, 'name' => $staff->name, 'role' => 'admin_staff'],
+                $request->user()?->organization,
+                $request->user(),
+                sprintf('user.deleted:%s', $staff->id)
+            );
+        }
+
+        return $this->success(['deleted' => $staffMembers->count()], 'Selected staff members deleted successfully.');
     }
 
     private function isInAdminOrganization(Request $request, User $user): bool

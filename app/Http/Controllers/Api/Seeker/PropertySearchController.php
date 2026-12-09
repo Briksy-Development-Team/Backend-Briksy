@@ -149,7 +149,10 @@ class PropertySearchController extends Controller
             ->selectRaw('1')
             ->limit(1);
 
-        $query->selectSub($exclusive, 'has_briksy_exclusive')->orderByDesc('has_briksy_exclusive');
+        // selectSub replaces the model's selected columns in the current
+        // Laravel version, which makes every resource attribute null. Append
+        // the computed flag instead so the listing columns are preserved.
+        $query->addSelect(['has_briksy_exclusive' => $exclusive])->orderByDesc('has_briksy_exclusive');
     }
 
     public function show(PropertyListing $propertyListing)

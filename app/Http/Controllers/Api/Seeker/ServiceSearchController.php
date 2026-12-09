@@ -82,6 +82,7 @@ class ServiceSearchController extends Controller
             ->selectRaw('1')
             ->limit(1);
 
-        $query->selectSub($exclusive, 'has_briksy_exclusive')->orderByDesc('has_briksy_exclusive');
+        // Preserve service columns while adding the computed ordering flag.
+        $query->addSelect(['has_briksy_exclusive' => $exclusive])->orderByDesc('has_briksy_exclusive');
     }
 }

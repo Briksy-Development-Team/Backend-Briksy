@@ -43,7 +43,9 @@ class PublicMediaEntitlementService
         }
 
         $featureNames = $this->featureNames($entity, $mediaType);
-        $feature = collect($plan->features ?? [])->first(function (mixed $feature) use ($featureNames): bool {
+        // Use the last matching row so legacy duplicate feature entries honor
+        // the value currently edited in the plan UI.
+        $feature = collect($plan->features ?? [])->reverse()->first(function (mixed $feature) use ($featureNames): bool {
             return in_array($this->normalise($feature['name'] ?? ''), $featureNames, true);
         });
 
@@ -104,10 +106,17 @@ class PublicMediaEntitlementService
             );
         }
 
-        if ($existingCount + $newCount > $limit) {
-            $label = $mediaType === 'video' ? 'videos' : 'images';
+        if ($mediaType === 'document' && $limit === 0) {
             $this->uploadError(
-                $mediaType === 'video' ? 'PLAN_VIDEO_LIMIT_REACHED' : 'PLAN_IMAGE_LIMIT_REACHED',
+                'PLAN_DOCUMENT_NOT_INCLUDED',
+                'Document uploads are not included in your current plan.'
+            );
+        }
+
+        if ($existingCount + $newCount > $limit) {
+            $label = $mediaType === 'video' ? 'videos' : ($mediaType === 'document' ? 'documents' : 'images');
+            $this->uploadError(
+                $mediaType === 'video' ? 'PLAN_VIDEO_LIMIT_REACHED' : ($mediaType === 'document' ? 'PLAN_DOCUMENT_LIMIT_REACHED' : 'PLAN_IMAGE_LIMIT_REACHED'),
                 sprintf('You have reached the maximum number of %s allowed by your current plan.', $label)
             );
         }

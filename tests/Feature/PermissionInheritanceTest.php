@@ -22,7 +22,7 @@ class PermissionInheritanceTest extends TestCase
         $response = $this->postJson('/api/admin/staff', [
             'name' => 'Inherited Staff Member',
             'email' => 'inherited-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
         ]);
 
         $response->assertCreated();
@@ -44,7 +44,7 @@ class PermissionInheritanceTest extends TestCase
         $staff = $this->postJson('/api/admin/staff', [
             'name' => 'Customized Staff Member',
             'email' => 'customized-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
             'permissions' => ['dashboard.view', 'user.view'],
         ])->assertCreated()->json('data');
 
@@ -68,7 +68,7 @@ class PermissionInheritanceTest extends TestCase
         $this->postJson('/api/admin/staff', [
             'name' => 'Property Portal Staff',
             'email' => 'property-portal-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
         ])->assertCreated();
 
         $staffList = $this->getJson('/api/admin/staff?per_page=100')->assertOk();
@@ -77,7 +77,7 @@ class PermissionInheritanceTest extends TestCase
 
         $login = $this->postJson('/api/admin/auth/login', [
             'email' => 'property-portal-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
         ])->assertOk();
 
         $this->assertSame(['admin_staff'], $login->json('data.abilities'));
@@ -94,7 +94,7 @@ class PermissionInheritanceTest extends TestCase
         $this->postJson('/api/admin/staff', [
             'name' => 'Property Admin Staff',
             'email' => 'property-admin-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
         ])->assertCreated();
 
         $propertyAdmin = User::query()->where('email', 'property-admin-staff@example.com')->firstOrFail();
@@ -103,7 +103,7 @@ class PermissionInheritanceTest extends TestCase
         $this->postJson('/api/admin/staff', [
             'name' => 'Second Property Staff',
             'email' => 'second-property-staff@example.com',
-            'password' => 'password',
+            'password' => 'Password123!',
             'permissions' => ['dashboard.view', 'user.view', 'property.view', 'property.map'],
         ])->assertCreated();
     }

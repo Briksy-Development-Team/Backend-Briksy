@@ -45,6 +45,28 @@ class MarketingReelController extends Controller
         return response()->file(Storage::disk('public')->path($path), ['Cache-Control' => 'public, max-age=86400']);
     }
 
+    public function thumbnail(MarketingReel $marketingReel)
+    {
+        $path = preg_replace('#^storage/#', '', ltrim((string) $marketingReel->thumbnail_url, '/')) ?? '';
+        abort_unless($path !== '' && Storage::disk('public')->exists($path), 404);
+        return response()->file(Storage::disk('public')->path($path), ['Cache-Control' => 'public, max-age=86400']);
+    }
+
+    public function updateThumbnail(Request $request, MarketingReel $marketingReel)
+    {
+        abort_unless($request->user()->isSuperAdmin() || $request->user()->isGlobalStaff() || $request->user()->organization_id === $marketingReel->organization_id, 403);
+        $validated = $request->validate([
+            'thumbnail' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        $oldPath = preg_replace('#^storage/#', '', ltrim((string) $marketingReel->thumbnail_url, '/')) ?? '';
+        $path = $validated['thumbnail']->storePublicly("marketing-reels/{$marketingReel->organization_id}/{$marketingReel->model_id}/thumbnails", 'public');
+        $marketingReel->update(['thumbnail_url' => 'storage/' . ltrim($path, '/')]);
+        if ($oldPath !== '' && Storage::disk('public')->exists($oldPath)) Storage::disk('public')->delete($oldPath);
+
+        return $this->success((new MarketingReelResource($marketingReel->fresh()))->resolve($request), 'Marketing reel thumbnail updated successfully.');
+    }
+
     public function destroy(Request $request, MarketingReel $marketingReel)
     {
         abort_unless($request->user()->isSuperAdmin() || $request->user()->isGlobalStaff() || $request->user()->organization_id === $marketingReel->organization_id, 403);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreMediaRequest;
 use App\Http\Requests\UpdateMediaRequest;
 use App\Models\Media;
+use App\Models\HomeDesign;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -86,10 +87,18 @@ class MediaController extends Controller
 
         $propertyListing = $media->propertyListing;
         $builderProject = $media->builderProject;
+        $homeDesign = $media->homeDesign;
+        $displayHome = $media->displayHome;
+        $houseLandPackage = $media->houseLandPackage;
         $canManageListing = $user->isSuperAdmin()
             || $user->isGlobalStaff()
             || ($user->organization_id && $propertyListing?->org_id === $user->organization_id)
             || ($user->organization_id && $builderProject?->organization_id === $user->organization_id);
+        $canManageListing = $canManageListing
+            || ($user->organization_id && $homeDesign?->organization_id === $user->organization_id);
+        $canManageListing = $canManageListing
+            || ($user->organization_id && $displayHome?->organization_id === $user->organization_id)
+            || ($user->organization_id && $houseLandPackage?->organization_id === $user->organization_id);
 
         abort_unless($canManageListing, 403);
 

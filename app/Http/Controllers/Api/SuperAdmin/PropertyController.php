@@ -290,6 +290,20 @@ class PropertyController extends Controller
         );
     }
 
+    public function restore(Request $request, PropertyListing $propertyListing): JsonResponse
+    {
+        return $this->transition(
+            $request,
+            $propertyListing,
+            PropertyWorkflow::STATUS_PUBLISHED,
+            PropertyWorkflow::ACTION_REPUBLISHED,
+            'Property restored',
+            sprintf('Property "%s" was restored.', $propertyListing->title),
+            'Property restored',
+            'Review property'
+        );
+    }
+
     public function verifyLocation(Request $request, PropertyListing $propertyListing): JsonResponse
     {
         return $this->transitionLocationVerification(

@@ -7,12 +7,15 @@ use App\Http\Resources\Admin\AdminInquiryResource;
 use App\Models\Inquiry;
 use App\Support\Query\ApiQueryBuilder;
 use App\Services\NotificationService;
+use App\Support\Business\BusinessModuleResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class InquiryController extends Controller
 {
+    public function __construct(private readonly BusinessModuleResolver $moduleResolver) {}
+
     public function index(Request $request): JsonResponse
     {
         $query = Inquiry::query()
@@ -102,6 +105,10 @@ class InquiryController extends Controller
         abort_unless($organizationId, 403);
 
         $query->where('organization_id', $organizationId);
+        $allowedSources = $this->allowedLeadSources($request);
+        if ($allowedSources !== null) {
+            $query->whereIn('lead_source', $allowedSources);
+        }
     }
 
     private function canAccessInquiry(Request $request, Inquiry $inquiry): bool
@@ -116,6 +123,22 @@ class InquiryController extends Controller
     private function isSuperAdminRoute(Request $request): bool
     {
         return str_starts_with($request->path(), 'api/super-admin/');
+    }
+
+    /** @return array<string>|null */
+    private function allowedLeadSources(Request $request): ?array
+    {
+        if ($this->isSuperAdminRoute($request)) {
+            return null;
+        }
+
+        return match ($this->moduleResolver->category($request->user())) {
+            'real-estate' => ['property_listing', 'auction_registration'],
+            'trades-professionals' => ['service_profile'],
+            'buyers-agent', 'real-estate-agent' => ['agent_profile'],
+            'builders' => ['builder_profile', 'property_listing', 'auction_registration'],
+            default => [],
+        };
     }
 
     private function applySearch(Builder $query, string $search): void

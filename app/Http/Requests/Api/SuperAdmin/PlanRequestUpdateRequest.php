@@ -21,7 +21,7 @@ class PlanRequestUpdateRequest extends FormRequest
             'company_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'contact_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'contact_email' => ['sometimes', 'nullable', 'email', 'max:255'],
-            'contact_phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'contact_phone' => ['sometimes', 'nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'requested_plan_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'billing_cycle' => ['sometimes', 'nullable', 'string', 'max:20'],
             'message' => ['sometimes', 'nullable', 'string'],

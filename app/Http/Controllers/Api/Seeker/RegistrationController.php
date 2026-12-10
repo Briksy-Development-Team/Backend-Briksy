@@ -208,7 +208,7 @@ class RegistrationController extends Controller
             'referral_code' => ['nullable', 'string', 'max:50'],
             'abn_number' => ['required', 'string', 'size:11'],
             'contact_email' => ['nullable', 'email', 'max:150'],
-            'contact_phone' => ['nullable', 'string', 'max:30'],
+            'contact_phone' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'address' => ['nullable', 'string'],
             'state' => ['nullable', 'string', 'max:50'],
             'postcode' => ['nullable', 'string', 'max:10'],

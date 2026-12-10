@@ -21,7 +21,7 @@ class SeekerUpdateRequest extends FormRequest
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', 'max:150', Rule::unique('users', 'email')->ignore($seeker?->id)],
             'password' => ['nullable', 'confirmed', Password::min(8)],
-            'mobile_number' => ['nullable', 'string', 'max:30', Rule::unique('users', 'mobile_number')->ignore($seeker?->id)],
+            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/', Rule::unique('users', 'mobile_number')->ignore($seeker?->id)],
             'display_name' => ['nullable', 'string', 'max:120'],
             'admin_notes' => ['nullable', 'string'],
         ];

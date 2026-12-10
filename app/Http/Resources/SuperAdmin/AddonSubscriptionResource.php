@@ -15,6 +15,8 @@ class AddonSubscriptionResource extends JsonResource
             'quantity' => (int) $this->quantity,
             'amount' => (float) $this->amount,
             'billing_cycle' => $this->billing_cycle,
+            'duration_months' => $this->duration_months,
+            'ends_at' => $this->ends_at?->toISOString(),
             'stripe_price_id' => $this->stripe_price_id,
             'addon' => $this->whenLoaded('addon', fn (): ?array => $this->addon ? [
                 'id' => $this->addon->id,

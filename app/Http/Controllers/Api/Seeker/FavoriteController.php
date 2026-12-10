@@ -8,13 +8,19 @@ use App\Http\Requests\Api\Seeker\StoreFavoriteRequest;
 use App\Http\Resources\Seeker\FavoriteResource;
 use App\Models\Favorite;
 use App\Models\Organization;
+use App\Models\HomeDesign;
 use App\Models\PropertyListing;
 use App\Models\Service;
 use App\Services\CollectionAssignmentService;
+use App\Services\PropertyAnalyticsService;
+use App\Services\BuilderAnalyticsService;
+use App\Support\Properties\PropertyWorkflow;
 use Illuminate\Http\JsonResponse;
 
 class FavoriteController extends Controller
 {
+    public function __construct(private readonly PropertyAnalyticsService $analytics, private readonly BuilderAnalyticsService $builderAnalytics) {}
+
     public function index(FavoriteIndexRequest $request): JsonResponse
     {
         $userId = $request->user()->id;
@@ -36,6 +42,10 @@ class FavoriteController extends Controller
             $query->where('favoritable_type', Service::class);
         }
 
+        if ($request->input('type') === 'home_design') {
+            $query->where('favoritable_type', HomeDesign::class);
+        }
+
         $favorites = $query->paginate($request->perPage())->withQueryString();
 
         return $this->paginated(
@@ -52,9 +62,13 @@ class FavoriteController extends Controller
         $targetClass = match ($request->input('type')) {
             'property' => PropertyListing::class,
             'service' => Service::class,
+            'home_design' => HomeDesign::class,
             default => Organization::class,
         };
         $target = $targetClass::query()->findOrFail($request->input('target_id'));
+        if ($target instanceof HomeDesign) {
+            abort_unless($target->status === PropertyWorkflow::STATUS_PUBLISHED, 404);
+        }
 
         $favorite = Favorite::withTrashed()->where([
             'user_id' => $userId,
@@ -73,6 +87,11 @@ class FavoriteController extends Controller
         ]);
 
         $favorite->load('favoritable');
+        if ($target instanceof PropertyListing) {
+            $this->analytics->record($target, $request, 'property_save');
+        } elseif ($target instanceof HomeDesign) {
+            $this->builderAnalytics->record($request, $target->organization_id, 'home_design_save', ['home_design_id' => $target->id]);
+        }
         $collection = $collectionAssignmentService->assignAfterFavorite($request->user(), $target);
 
         $favoritePayload = (new FavoriteResource($favorite))->resolve($request);
@@ -91,9 +110,13 @@ class FavoriteController extends Controller
         $targetClass = match ($request->input('type')) {
             'property' => PropertyListing::class,
             'service' => Service::class,
+            'home_design' => HomeDesign::class,
             default => Organization::class,
         };
         $target = $targetClass::query()->findOrFail($request->input('target_id'));
+        if ($target instanceof HomeDesign) {
+            abort_unless($target->status === PropertyWorkflow::STATUS_PUBLISHED, 404);
+        }
 
         $favorite = Favorite::withTrashed()->where([
             'user_id' => $userId,
@@ -105,6 +128,11 @@ class FavoriteController extends Controller
             if ($favorite->trashed()) {
                 $favorite->restore();
                 $favorite->load('favoritable');
+                if ($target instanceof PropertyListing) {
+                    $this->analytics->record($target, $request, 'property_save');
+                } elseif ($target instanceof HomeDesign) {
+                    $this->builderAnalytics->record($request, $target->organization_id, 'home_design_save', ['home_design_id' => $target->id]);
+                }
                 $collection = $collectionAssignmentService->assignAfterFavorite($request->user(), $target);
 
                 return $this->created([
@@ -115,6 +143,11 @@ class FavoriteController extends Controller
             }
 
             $favorite->delete();
+            if ($target instanceof PropertyListing) {
+                $this->analytics->record($target, $request, 'property_unsave');
+            } elseif ($target instanceof HomeDesign) {
+                $this->builderAnalytics->record($request, $target->organization_id, 'home_design_unsave', ['home_design_id' => $target->id]);
+            }
 
             return $this->success([
                 'favorite' => null,
@@ -129,6 +162,11 @@ class FavoriteController extends Controller
         ]);
 
         $favorite->load('favoritable');
+        if ($target instanceof PropertyListing) {
+            $this->analytics->record($target, $request, 'property_save');
+        } elseif ($target instanceof HomeDesign) {
+            $this->builderAnalytics->record($request, $target->organization_id, 'home_design_save', ['home_design_id' => $target->id]);
+        }
         $collection = $collectionAssignmentService->assignAfterFavorite($request->user(), $target);
 
         return $this->created([

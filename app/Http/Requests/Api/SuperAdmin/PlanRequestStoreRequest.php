@@ -21,7 +21,7 @@ class PlanRequestStoreRequest extends FormRequest
             'company_name' => ['nullable', 'string', 'max:255'],
             'contact_name' => ['nullable', 'string', 'max:255'],
             'contact_email' => ['nullable', 'email', 'max:255'],
-            'contact_phone' => ['nullable', 'string', 'max:30'],
+            'contact_phone' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'requested_plan_name' => ['nullable', 'string', 'max:255'],
             'billing_cycle' => ['nullable', 'string', 'max:20'],
             'message' => ['nullable', 'string'],

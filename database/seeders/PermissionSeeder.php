@@ -137,6 +137,7 @@ class PermissionSeeder extends Seeder
             'user.view',
             'user.create',
             'user.update',
+            'user.delete',
             'settings.view',
             'settings.update',
             'activity_logs.view',
@@ -158,6 +159,7 @@ class PermissionSeeder extends Seeder
             'coupon.view',
             'activity_logs.view',
         ])->values()->all());
+        $this->ensureRolePermission($adminRole, $allPermissions->get('user.delete'));
 
         // Webhooks are not an Admin navigation/module capability. Keep the
         // webhook permissions available to the platform permission catalogue,
@@ -178,11 +180,13 @@ class PermissionSeeder extends Seeder
             'user.view',
             'user.create',
             'user.update',
+            'user.delete',
             'activity_logs.view',
             'order.view',
             'plan_request.view',
             'referral.view',
         ])->values()->all());
+        $this->ensureRolePermission($superAdminEmployeeRole, $allPermissions->get('user.delete'));
 
         $adminStaffRole = Role::query()->firstOrCreate(
             ['name' => 'admin_staff'],
@@ -203,6 +207,7 @@ class PermissionSeeder extends Seeder
             'user.view',
             'user.create',
             'user.update',
+            'user.delete',
             'settings.view',
             'property.view',
             'property.map',
@@ -215,6 +220,7 @@ class PermissionSeeder extends Seeder
             'project.delete',
             'service.view',
         ])->values()->all());
+        $this->ensureRolePermission($adminStaffRole, $allPermissions->get('user.delete'));
 
         $viewerRole = Role::query()->firstOrCreate(
             ['name' => 'viewer'],
@@ -249,5 +255,29 @@ class PermissionSeeder extends Seeder
         }
 
         $this->syncRolePermissions($role, $permissionIds);
+    }
+
+    private function ensureRolePermission(Role $role, ?string $permissionId): void
+    {
+        if (!$permissionId) {
+            return;
+        }
+
+        $exists = DB::table('role_permissions')
+            ->where('role_id', $role->id)
+            ->where('permission_id', $permissionId)
+            ->exists();
+
+        if ($exists) {
+            return;
+        }
+
+        DB::table('role_permissions')->insert([
+            'id' => (string) Str::uuid(),
+            'role_id' => $role->id,
+            'permission_id' => $permissionId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

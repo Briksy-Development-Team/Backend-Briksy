@@ -17,6 +17,13 @@ class AddonCheckoutService
             return;
         }
 
+        // Older add-on Checkout sessions were created without Stripe invoice
+        // creation. Generate a paid-out-of-band invoice for those sessions so
+        // invoice history is complete, without charging the customer again.
+        if (($session->metadata['addon_invoice_enabled'] ?? null) !== '1') {
+            $this->ensureLegacyInvoice($session, $organization, $stripe);
+        }
+
         $subscription = $organization->currentSubscription;
         abort_unless($subscription?->status === 'active' && $subscription->stripe_subscription_id, 422, 'An active Stripe subscription is required before purchasing add-ons.');
 
@@ -28,6 +35,7 @@ class AddonCheckoutService
         $selections = collect(is_array($selections) ? $selections : [])->map(fn (array $item): array => [
             'addon_id' => $item['addon_id'],
             'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+            'duration_months' => max(1, min(12, (int) ($item['duration_months'] ?? 1))),
         ]);
         $addons = Addon::query()->whereIn('id', $selections->pluck('addon_id'))->where('is_active', true)->get()->keyBy('id');
         abort_unless($addons->count() === $selections->pluck('addon_id')->unique()->count(), 422, 'One or more add-ons are no longer available.');
@@ -49,25 +57,9 @@ class AddonCheckoutService
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];
                 $pricingType = $addon->pricing_type;
-                $amount = $this->amount($addon);
-                $stripePriceId = null;
-
-                if (in_array($pricingType, ['monthly', 'yearly'], true)) {
-                    $interval = $pricingType === 'yearly' ? 'year' : 'month';
-                    $price = $stripe->prices->create([
-                        'currency' => strtolower($addon->currency ?: 'AUD'),
-                        'unit_amount' => (int) round($amount * 100),
-                        'recurring' => ['interval' => $interval],
-                        'product_data' => ['name' => $addon->name],
-                    ]);
-                    $stripe->subscriptionItems->create([
-                        'subscription' => $subscription->stripe_subscription_id,
-                        'price' => $price->id,
-                        'quantity' => $quantity,
-                        'proration_behavior' => 'none',
-                    ]);
-                    $stripePriceId = $price->id;
-                }
+                $durationMonths = $selection['duration_months'];
+                $amount = $this->amount($addon, $durationMonths);
+                $endsAt = now()->addMonths($durationMonths);
 
                 SubscriptionAddon::query()->create([
                     'subscription_id' => $subscription->id,
@@ -75,20 +67,59 @@ class AddonCheckoutService
                     'quantity' => $quantity,
                     'amount' => $amount * $quantity,
                     'billing_cycle' => $pricingType === 'one_time' ? 'one_time' : $pricingType,
-                    'stripe_price_id' => $stripePriceId,
+                    'duration_months' => $durationMonths,
+                    'ends_at' => $endsAt,
+                    'stripe_price_id' => null,
                     'stripe_checkout_session_id' => $session->id,
                 ]);
             }
         });
     }
 
-    private function amount(Addon $addon): float
+    private function amount(Addon $addon, int $durationMonths): float
     {
         return (float) match ($addon->pricing_type) {
-            'yearly' => $addon->yearly_price ?? 0,
-            'monthly' => $addon->monthly_price ?? 0,
+            'yearly' => (($addon->yearly_price ?? 0) * $durationMonths) / 12,
+            'monthly' => ($addon->monthly_price ?? 0) * $durationMonths,
             'one_time' => $addon->one_time_price ?? 0,
+            'usage_based' => ($addon->monthly_price ?? $addon->one_time_price ?? 0) * $durationMonths,
             default => 0,
         };
+    }
+
+    private function ensureLegacyInvoice(Session $session, Organization $organization, StripeClient $stripe): void
+    {
+        $customerId = $organization->stripe_customer_id;
+        $amount = (int) ($session->amount_total ?? 0);
+        $currency = strtolower((string) ($session->currency ?? 'aud'));
+
+        if (!$customerId || $amount <= 0) {
+            return;
+        }
+
+        $existing = $stripe->invoices->all(['customer' => $customerId, 'limit' => 100]);
+        foreach ($existing->data as $invoice) {
+            if (($invoice->metadata['checkout_session_id'] ?? null) === $session->id) {
+                return;
+            }
+        }
+
+        $stripe->invoiceItems->create([
+            'customer' => $customerId,
+            'amount' => $amount,
+            'currency' => $currency,
+            'description' => 'Briksy add-on purchase',
+            'metadata' => ['checkout_session_id' => $session->id],
+        ]);
+
+        $invoice = $stripe->invoices->create([
+            'customer' => $customerId,
+            'collection_method' => 'send_invoice',
+            'days_until_due' => 0,
+            'auto_advance' => false,
+            'metadata' => ['checkout_session_id' => $session->id, 'addon_purchase' => '1'],
+        ]);
+        $invoice = $stripe->invoices->finalizeInvoice($invoice->id, []);
+        $stripe->invoices->pay($invoice->id, ['paid_out_of_band' => true]);
     }
 }

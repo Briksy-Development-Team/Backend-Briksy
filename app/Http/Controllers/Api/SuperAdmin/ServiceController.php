@@ -283,6 +283,20 @@ class ServiceController extends Controller
         return $this->success([], 'Service deleted successfully.');
     }
 
+    public function archive(Request $request, Service $service): JsonResponse
+    {
+        abort_unless($this->canAccessService($request, $service), 403);
+        $service->update(['is_active' => false]);
+        return $this->success([], 'Service archived successfully.');
+    }
+
+    public function restore(Request $request, Service $service): JsonResponse
+    {
+        abort_unless($this->canAccessService($request, $service), 403);
+        $service->update(['is_active' => true]);
+        return $this->success([], 'Service restored successfully.');
+    }
+
     private function buildPayload(Request $request, ?Service $service = null): array
     {
         $validated = $request->validated();

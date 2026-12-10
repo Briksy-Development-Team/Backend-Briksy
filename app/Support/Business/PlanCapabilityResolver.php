@@ -36,6 +36,10 @@ final class PlanCapabilityResolver
         'reels' => ['Reels'],
         'projects' => ['Projects'],
         'project_listings' => ['Project Listings'],
+        'home_designs' => ['Home Designs', 'Projects', 'Project Listings'],
+        'design_variants' => ['Design Variants', 'Home Design Variants', 'Variants'],
+        'display_homes' => ['Display Homes', 'Projects', 'Project Listings'],
+        'house_land_packages' => ['House & Land Packages', 'Projects', 'Project Listings'],
         'buyer_briefs' => ['Buyer Briefs'],
         'promo_offers' => ['Promo Offers'],
         'analytics' => ['Analytics Dashboard', 'Performance Analytics'],
@@ -122,6 +126,7 @@ final class PlanCapabilityResolver
 
         return $subscription->addons
             ->loadMissing('addon')
+            ->filter(fn (SubscriptionAddon $subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive())
             ->contains(function (SubscriptionAddon $subscriptionAddon) use ($normalizedFeatureKey, $normalizedSlug): bool {
                 $addon = $subscriptionAddon->addon;
                 if (!$addon) {
@@ -162,6 +167,9 @@ final class PlanCapabilityResolver
 
         $normalizedKey = strtolower(trim($key));
         $addon = $user->organization?->currentSubscription?->addons?->first(function ($subscriptionAddon) use ($normalizedKey): bool {
+            if (!$subscriptionAddon->isCurrentlyActive()) {
+                return false;
+            }
             $addon = $subscriptionAddon->addon;
             if (!$addon) {
                 return false;
@@ -229,7 +237,7 @@ final class PlanCapabilityResolver
         }
 
         $activeAddons = $subscription?->addons?->loadMissing('addon') ?? collect();
-        foreach ($activeAddons as $subscriptionAddon) {
+        foreach ($activeAddons->filter(fn (SubscriptionAddon $subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive()) as $subscriptionAddon) {
             $addon = $subscriptionAddon->addon;
             if (!$addon) {
                 continue;
@@ -296,6 +304,10 @@ final class PlanCapabilityResolver
                 'service_areas' => $features['service_areas']['value'],
                 'service_categories' => $features['service_categories']['value'],
                 'projects' => $features['projects']['value'],
+                'home_designs' => $features['home_designs']['value'],
+                'design_variants' => $features['design_variants']['value'],
+                'display_homes' => $features['display_homes']['value'],
+                'house_land_packages' => $features['house_land_packages']['value'],
                 'buyer_briefs' => $features['buyer_briefs']['value'],
                 'promo_offers' => $features['promo_offers']['value'],
             ],
@@ -320,6 +332,7 @@ final class PlanCapabilityResolver
         $category = $this->category($user);
         $features = $this->enabledFeatures($user);
         $addonKeys = $user->organization?->currentSubscription?->addons
+            ?->filter(fn (SubscriptionAddon $subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive())
             ?->map(fn ($subscriptionAddon): array => [
                 strtolower(trim((string) $subscriptionAddon->addon?->feature_key)),
                 strtolower(trim((string) $subscriptionAddon->addon?->slug)),

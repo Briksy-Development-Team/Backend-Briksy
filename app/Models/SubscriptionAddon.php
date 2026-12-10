@@ -21,6 +21,8 @@ class SubscriptionAddon extends Model
         'quantity',
         'amount',
         'billing_cycle',
+        'duration_months',
+        'ends_at',
         'stripe_price_id',
         'stripe_checkout_session_id',
     ];
@@ -30,7 +32,14 @@ class SubscriptionAddon extends Model
         return [
             'quantity' => 'integer',
             'amount' => 'decimal:2',
+            'duration_months' => 'integer',
+            'ends_at' => 'datetime',
         ];
+    }
+
+    public function isCurrentlyActive(): bool
+    {
+        return $this->ends_at === null || $this->ends_at->isFuture();
     }
 
     public function subscription(): BelongsTo

@@ -345,11 +345,20 @@ class SubscriptionPlanSeeder extends Seeder
 
     private function ensureReelsFeature(array $features): array
     {
-        if (!collect($features)->contains(fn (array $feature): bool => strcasecmp((string) ($feature['name'] ?? ''), 'Reels') === 0)) {
-            $features[] = $this->feature('Reels', false, 0);
+        $normalized = [];
+        foreach ($features as $feature) {
+            $name = trim((string) ($feature['name'] ?? ''));
+            if ($name === '') continue;
+            $normalized[strtolower($name)] = $feature;
         }
 
-        return $features;
+        $reels = $normalized['reels'] ?? $this->feature('Reels', true, 2);
+        $reels['name'] = 'Reels';
+        $reels['enabled'] = true;
+        $reels['value'] = isset($reels['value']) && (int) $reels['value'] > 0 ? (int) $reels['value'] : 2;
+        $normalized['reels'] = $reels;
+
+        return array_values($normalized);
     }
 
     private function buyerAgentPlans(): array

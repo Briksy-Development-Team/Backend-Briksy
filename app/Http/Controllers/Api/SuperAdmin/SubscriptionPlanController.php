@@ -35,14 +35,7 @@ class SubscriptionPlanController extends Controller
     {
         $validated = $request->validated();
 
-        $features = collect($validated['features'] ?? [])
-            ->map(fn (array $feature): array => [
-                'name' => $feature['name'],
-                'enabled' => (bool) ($feature['enabled'] ?? false),
-                'value' => array_key_exists('value', $feature) && $feature['value'] !== null ? (int) $feature['value'] : null,
-            ])
-            ->values()
-            ->all();
+        $features = $this->normalizeFeatures($validated['features'] ?? []);
 
         $plan = SubscriptionPlan::query()->create([
             'plan_family' => $validated['plan_family'],
@@ -87,14 +80,7 @@ class SubscriptionPlanController extends Controller
         $validated = $request->validated();
 
         if (array_key_exists('features', $validated)) {
-            $validated['features'] = collect($validated['features'] ?? [])
-                ->map(fn (array $feature): array => [
-                    'name' => $feature['name'],
-                    'enabled' => (bool) ($feature['enabled'] ?? false),
-                    'value' => array_key_exists('value', $feature) && $feature['value'] !== null ? (int) $feature['value'] : null,
-                ])
-                ->values()
-                ->all();
+            $validated['features'] = $this->normalizeFeatures($validated['features'] ?? []);
         }
 
         if (array_key_exists('propertyLimit', $validated)) {
@@ -195,5 +181,26 @@ class SubscriptionPlanController extends Controller
             new SubscriptionPlanResource($subscriptionPlan->fresh()->load('addons')),
             'Add-on detached from plan successfully.'
         );
+    }
+
+    /** @param array<int, array{name: string, enabled?: bool, value?: int|float|null}> $features */
+    private function normalizeFeatures(array $features): array
+    {
+        $normalized = [];
+        foreach ($features as $feature) {
+            $name = trim((string) ($feature['name'] ?? ''));
+            if ($name === '') continue;
+
+            // Assigning by normalized name makes the last duplicate win.
+            $normalized[strtolower($name)] = [
+                'name' => $name,
+                'enabled' => (bool) ($feature['enabled'] ?? false),
+                'value' => array_key_exists('value', $feature) && $feature['value'] !== null
+                    ? (int) $feature['value']
+                    : null,
+            ];
+        }
+
+        return array_values($normalized);
     }
 }

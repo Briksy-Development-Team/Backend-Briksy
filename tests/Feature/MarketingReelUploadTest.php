@@ -61,6 +61,33 @@ class MarketingReelUploadTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_property_detail_includes_uploaded_marketing_reels(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+
+        $admin = User::query()->where('email', 'realestate@demo.briksy.com')->firstOrFail();
+        $property = PropertyListing::query()->where('org_id', $admin->organization_id)->firstOrFail();
+        Sanctum::actingAs($admin, ['admin']);
+
+        $upload = $this->post('/api/admin/marketing-reels/property/'.$property->id, [
+            'reels' => [UploadedFile::fake()->create('property-reel.mp4', 100, 'video/mp4')],
+        ])->assertCreated();
+
+        $reelId = $upload->json('data.items.0.id');
+        $this->post('/api/admin/marketing-reels/'.$reelId.'/thumbnail', [
+            'thumbnail' => UploadedFile::fake()->image('property-reel-thumbnail.jpg'),
+        ])->assertOk();
+
+        $this->get('/api/admin/properties/'.$property->generated_id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data.shorts')
+            ->assertJsonPath('data.shorts.0.url', fn (string $url): bool => str_contains($url, '/api/marketing-reels/'))
+            ->assertJsonPath('data.shorts.0.thumbnail_url', fn (string $url): bool => str_contains($url, '/api/marketing-reels/'.$reelId.'/thumbnail'));
+
+        $this->get('/api/marketing-reels/'.$reelId.'/thumbnail')->assertOk();
+    }
+
     public function test_buyer_agent_reel_is_served_and_can_be_removed(): void
     {
         $this->seed();

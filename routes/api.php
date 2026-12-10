@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\Admin\ActivityLogController as AdminActivityLogCont
 use App\Http\Controllers\Api\Admin\WebhookController as AdminWebhookController;
 use App\Http\Controllers\Api\Admin\ReferralController as AdminReferralController;
 use App\Http\Controllers\Api\Seeker\InquiryController;
+use App\Http\Controllers\Api\Seeker\BuilderEnquiryController;
 use App\Http\Controllers\Api\Seeker\OrganizationSearchController;
 use App\Http\Controllers\Api\Seeker\PropertySearchController;
 use App\Http\Controllers\Api\Seeker\ServiceSearchController;
@@ -28,6 +29,7 @@ use App\Http\Controllers\Api\Seeker\SeekerProfileController;
 use App\Http\Controllers\Api\Seeker\SeekerSavedSearchController;
 use App\Http\Controllers\Api\Seeker\AuctionCalendarController;
 use App\Http\Controllers\Api\Seeker\AiSearchController;
+use App\Http\Controllers\Api\Seeker\HomeReelController;
 use App\Http\Controllers\Api\SuperAdmin\OrganizationController;
 use App\Http\Controllers\Api\SuperAdmin\OrganizationTypeController;
 use App\Http\Controllers\Api\AgentTypeController;
@@ -54,6 +56,7 @@ use App\Http\Controllers\Api\SuperAdmin\PropertyMapController as SuperAdminPrope
 use App\Http\Controllers\Api\SuperAdmin\SubscriptionPlanController as SuperAdminSubscriptionPlanController;
 use App\Http\Controllers\Api\SuperAdmin\DynamicIdSettingController as SuperAdminDynamicIdSettingController;
 use App\Http\Controllers\Api\SuperAdmin\AddonController as SuperAdminAddonController;
+use App\Http\Controllers\Api\SuperAdmin\SlugAvailabilityController;
 use App\Http\Controllers\Api\SuperAdmin\SubscriptionController as SuperAdminSubscriptionController;
 use App\Http\Controllers\Api\CheckoutInvitationController;
 use App\Http\Controllers\Api\SuperAdmin\CheckoutInvitationController as SuperAdminCheckoutInvitationController;
@@ -61,6 +64,8 @@ use App\Http\Controllers\Api\SuperAdmin\ActivityLogController as SuperAdminActiv
 use App\Http\Controllers\Api\SuperAdmin\ReferralController as SuperAdminReferralController;
 use App\Http\Controllers\Api\SuperAdmin\SeekerController as SuperAdminSeekerController;
 use App\Http\Controllers\Api\SuperAdmin\StaffController;
+use App\Http\Controllers\Api\PropertyAnalyticsController;
+use App\Http\Controllers\Api\BuilderAnalyticsController;
 use App\Http\Controllers\Api\Admin\PropertyController as AdminPropertyController;
 use App\Http\Controllers\Api\Admin\BuyerBriefController;
 use App\Http\Controllers\Api\Admin\BuilderProjectController;
@@ -103,15 +108,18 @@ Route::middleware('auth:sanctum')->delete('media/{media}', [MediaController::cla
 Route::get('service-media/{serviceMedia}', [ServiceMediaController::class, 'show'])->name('service-media.show');
 Route::get('organization-media/{organization}/{type}', [OrganizationMediaController::class, 'show'])->name('organization-media.show');
 Route::get('marketing-reels/{marketingReel}', [MarketingReelController::class, 'show'])->name('marketing-reels.show');
+Route::get('marketing-reels/{marketingReel}/thumbnail', [MarketingReelController::class, 'thumbnail'])->name('marketing-reels.thumbnail');
 Route::middleware('auth:sanctum')->delete('service-media/{serviceMedia}', [ServiceMediaController::class, 'destroy'])->name('service-media.destroy');
 
 Route::prefix('seeker')->group(function (): void {
     Route::post('ai/search', AiSearchController::class);
     Route::post('auth/register', [RegistrationController::class, 'store']);
     Route::post('auth/login', [RegistrationController::class, 'loginSeeker']);
+    Route::get('home/reels', HomeReelController::class);
 
     Route::get('properties', [PropertySearchController::class, 'index']);
     Route::get('properties/{propertyListing}', [PropertySearchController::class, 'show']);
+    Route::post('properties/{propertyListing}/analytics/events', [PropertyAnalyticsController::class, 'track']);
 
     Route::get('services', [ServiceSearchController::class, 'index']);
     Route::get('services/{service}', [ServiceSearchController::class, 'show']);
@@ -120,8 +128,20 @@ Route::prefix('seeker')->group(function (): void {
     Route::get('organizations/{organization}', [OrganizationSearchController::class, 'show']);
     Route::get('organizations/{organization}/builder-projects', [OrganizationSearchController::class, 'builderProjects']);
     Route::get('builder-projects/{builderProject}', [OrganizationSearchController::class, 'builderProject']);
+    Route::get('organizations/{organization}/home-designs', [OrganizationSearchController::class, 'homeDesigns']);
+    Route::get('organizations/{organization}/display-homes', [OrganizationSearchController::class, 'displayHomes']);
+    Route::get('display-homes', [OrganizationSearchController::class, 'displayHomeSearch']);
+    Route::get('display-homes/{displayHome}', [OrganizationSearchController::class, 'displayHome']);
+    Route::get('organizations/{organization}/house-land-packages', [OrganizationSearchController::class, 'houseLandPackages']);
+    Route::get('house-land-packages', [OrganizationSearchController::class, 'houseLandPackageSearch']);
+    Route::get('house-land-packages/{houseLandPackage}', [OrganizationSearchController::class, 'houseLandPackage']);
+    Route::get('home-designs', [OrganizationSearchController::class, 'homeDesignSearch']);
+    Route::get('home-designs/{homeDesign}', [OrganizationSearchController::class, 'homeDesign']);
+    Route::post('home-designs/{homeDesign}/land-compatibility', [OrganizationSearchController::class, 'landCompatibility']);
 
     Route::post('inquiries', [InquiryController::class, 'store']);
+    Route::post('builder-enquiries', [BuilderEnquiryController::class, 'store'])->middleware('throttle:10,1');
+    Route::post('organizations/{organization}/builder-analytics/events', [BuilderAnalyticsController::class, 'track']);
 
     Route::middleware(['auth:sanctum', 'role:seeker'])->group(function (): void {
         Route::get('auth/me', [RegistrationController::class, 'me']);
@@ -181,6 +201,7 @@ Route::prefix('admin')->group(function (): void {
     Route::post('auth/login', [RegistrationController::class, 'loginAdmin']);
 
     Route::middleware(['auth:sanctum', 'role:admin,admin_staff', 'subscription'])->group(function (): void {
+        Route::get('slug-availability', SlugAvailabilityController::class);
         Route::get('dashboard', [AdminDashboardController::class, 'index'])->middleware('permission:dashboard.view');
     });
 
@@ -258,8 +279,11 @@ Route::prefix('admin')->group(function (): void {
         Route::get('properties/imports/{propertyImport}', [AdminPropertyImportController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/imports/{propertyImport}/error-report', [AdminPropertyImportController::class, 'errorReport'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/{propertyListing}', [AdminPropertyController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
+        Route::get('properties/{propertyListing}/analytics', [PropertyAnalyticsController::class, 'admin'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
         Route::put('properties/{propertyListing}', [AdminPropertyController::class, 'update'])->middleware(['module:property_management|builder_management', 'permission:property.update']);
         Route::delete('properties/{propertyListing}', [AdminPropertyController::class, 'destroy'])->middleware(['module:property_management|builder_management', 'permission:property.delete']);
+        Route::patch('properties/{propertyListing}/archive', [AdminPropertyController::class, 'archive'])->middleware(['module:property_management|builder_management', 'permission:property.update']);
+        Route::patch('properties/{propertyListing}/restore', [AdminPropertyController::class, 'restore'])->middleware(['module:property_management|builder_management', 'permission:property.update']);
         Route::get('property-offers', [AdminPropertyOfferController::class, 'index'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
         Route::post('property-offers', [AdminPropertyOfferController::class, 'store'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('property-offers/{propertyOffer}', [AdminPropertyOfferController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
@@ -283,6 +307,45 @@ Route::prefix('admin')->group(function (): void {
         Route::get('builder-projects/{builderProject}', [BuilderProjectController::class, 'show'])->middleware(['module:builder_management', 'permission:project.view']);
         Route::put('builder-projects/{builderProject}', [BuilderProjectController::class, 'update'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::delete('builder-projects/{builderProject}', [BuilderProjectController::class, 'destroy'])->middleware(['module:builder_management', 'permission:project.delete']);
+        Route::patch('builder-projects/{builderProject}/archive', [BuilderProjectController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('builder-projects/{builderProject}/restore', [BuilderProjectController::class, 'restore'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('home-designs', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'index'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::post('home-designs', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'store'])->middleware(['module:builder_management', 'permission:project.create']);
+        Route::get('home-designs/{homeDesign}', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'show'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::put('home-designs/{homeDesign}', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'update'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::post('home-designs/{homeDesign}/duplicate', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'duplicate'])->middleware(['module:builder_management', 'permission:project.create']);
+        Route::post('home-designs/{homeDesign}/media', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'uploadMedia'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::post('home-designs/{homeDesign}/submit', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'submit'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('home-designs/{homeDesign}/archive', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('home-designs/{homeDesign}/restore', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'restore'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('inclusion-packages', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'index'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::post('inclusion-packages', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'store'])->middleware(['module:builder_management', 'permission:project.create']);
+        Route::put('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'update'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('inclusion-packages/{inclusionPackage}/archive', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'profile'])->middleware(['module:builder_management', 'permission:company.view']);
+        Route::put('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateProfile'])->middleware(['module:builder_management', 'permission:company.update']);
+        Route::post('builder-profile/documents', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadProfileDocuments'])->middleware(['module:builder_management', 'permission:company.update']);
+        Route::post('builder-profile/submit', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'submitProfile'])->middleware(['module:builder_management', 'permission:company.update']);
+        Route::get('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'displayHomes'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::post('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storeDisplayHome'])->middleware(['module:builder_management', 'permission:project.create']);
+        Route::put('display-homes/{displayHome}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::post('display-homes/{displayHome}/media', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadDisplayHomeMedia'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('display-homes/{displayHome}/publish', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'publishDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('display-homes/{displayHome}/archive', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'archiveDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('display-homes/{displayHome}/restore', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'restoreDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('house-land-packages', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'packages'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::post('house-land-packages', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storePackage'])->middleware(['module:builder_management', 'permission:project.create']);
+        Route::put('house-land-packages/{package}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updatePackage'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::post('house-land-packages/{package}/media', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadPackageMedia'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('house-land-packages/{package}/publish', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'publishPackage'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('house-land-packages/{package}/archive', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'archivePackage'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::patch('house-land-packages/{package}/restore', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'restorePackage'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('builder-enquiries', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'enquiries'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::get('builder-enquiries/export', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'exportEnquiries'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::patch('builder-enquiries/{enquiry}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateEnquiry'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::post('builder-enquiries/{enquiry}/communications', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storeCommunication'])->middleware(['module:builder_management', 'permission:project.update']);
+        Route::get('builder-analytics', [BuilderAnalyticsController::class, 'admin'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::get('builder-analytics/export', [BuilderAnalyticsController::class, 'export'])->middleware(['module:builder_management', 'permission:project.view']);
 
         Route::get('notifications', [NotificationController::class, 'index']);
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
@@ -313,6 +376,8 @@ Route::prefix('admin')->group(function (): void {
         Route::get('services/{service}', [SuperAdminServiceController::class, 'show'])->middleware(['module:service_management', 'permission:service.view']);
         Route::put('services/{service}', [SuperAdminServiceController::class, 'update'])->middleware(['module:service_management', 'permission:service.update']);
         Route::delete('services/{service}', [SuperAdminServiceController::class, 'destroy'])->middleware(['module:service_management', 'permission:service.delete']);
+        Route::patch('services/{service}/archive', [SuperAdminServiceController::class, 'archive'])->middleware(['module:service_management', 'permission:service.update']);
+        Route::patch('services/{service}/restore', [SuperAdminServiceController::class, 'restore'])->middleware(['module:service_management', 'permission:service.update']);
         Route::get('service-media/{serviceMedia}', [ServiceMediaController::class, 'show']);
         Route::delete('service-media/{serviceMedia}', [ServiceMediaController::class, 'destroy']);
     });
@@ -322,6 +387,7 @@ Route::prefix('admin')->group(function (): void {
     });
 
     Route::middleware(['auth:sanctum', 'role:admin,admin_staff'])->group(function (): void {
+        Route::post('marketing-reels/{marketingReel}/thumbnail', [MarketingReelController::class, 'updateThumbnail']);
         Route::get('marketing-reels/{entityType}/{entityId}', [MarketingReelController::class, 'index']);
         Route::post('marketing-reels/{entityType}/{entityId}', [MarketingReelController::class, 'store']);
         Route::delete('marketing-reels/{marketingReel}', [MarketingReelController::class, 'destroy']);
@@ -341,6 +407,7 @@ Route::prefix('super-admin')->group(function (): void {
     Route::post('auth/login', [RegistrationController::class, 'loginSuperAdmin']);
 
     Route::middleware(['auth:sanctum', 'role:super_admin,super_admin_employee'])->group(function (): void {
+        Route::get('slug-availability', SlugAvailabilityController::class);
         Route::get('auth/me', [RegistrationController::class, 'me']);
         Route::post('auth/logout', [RegistrationController::class, 'logoutSeeker']);
 
@@ -375,6 +442,7 @@ Route::prefix('super-admin')->group(function (): void {
         Route::post('organizations', [OrganizationController::class, 'store'])->middleware('permission:company.create');
         Route::get('organizations/{organization}', [OrganizationController::class, 'show'])->middleware('permission:company.view');
         Route::get('organizations/{organization}/properties', [SuperAdminPropertyController::class, 'forOrganization'])->middleware('permission:property.view');
+        Route::post('marketing-reels/{marketingReel}/thumbnail', [MarketingReelController::class, 'updateThumbnail']);
         Route::get('marketing-reels/{entityType}/{entityId}', [MarketingReelController::class, 'index']);
         Route::post('marketing-reels/{entityType}/{entityId}', [MarketingReelController::class, 'store']);
         Route::delete('marketing-reels/{marketingReel}', [MarketingReelController::class, 'destroy']);
@@ -382,6 +450,27 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('builder-projects/{builderProject}', [SuperAdminBuilderProjectController::class, 'show'])->middleware('permission:property.view');
         Route::patch('builder-projects/{builderProject}/approve', [SuperAdminBuilderProjectController::class, 'approve'])->middleware('permission:property.approve');
         Route::patch('builder-projects/{builderProject}/reject', [SuperAdminBuilderProjectController::class, 'reject'])->middleware('permission:property.reject');
+        Route::get('builder-profiles', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'profiles'])->middleware('permission:company.view');
+        Route::patch('builder-profiles/{builderProfile}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approveProfile'])->middleware('permission:company.update');
+        Route::patch('builder-profiles/{builderProfile}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectProfile'])->middleware('permission:company.update');
+        Route::get('display-homes', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'displayHomes'])->middleware('permission:property.view');
+        Route::patch('display-homes/{displayHome}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approveDisplayHome'])->middleware('permission:property.approve');
+        Route::patch('display-homes/{displayHome}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectDisplayHome'])->middleware('permission:property.reject');
+        Route::patch('display-homes/{displayHome}/archive', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'archiveDisplayHome'])->middleware('permission:property.update');
+        Route::get('house-land-packages', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'packages'])->middleware('permission:property.view');
+        Route::patch('house-land-packages/{package}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approvePackage'])->middleware('permission:property.approve');
+        Route::patch('house-land-packages/{package}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectPackage'])->middleware('permission:property.reject');
+        Route::patch('house-land-packages/{package}/archive', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'archivePackage'])->middleware('permission:property.update');
+        Route::get('inclusion-packages', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'index'])->middleware('permission:project.view');
+        Route::post('inclusion-packages', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'store'])->middleware('permission:project.create');
+        Route::put('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'update'])->middleware('permission:project.update');
+        Route::patch('inclusion-packages/{inclusionPackage}/archive', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'archive'])->middleware('permission:project.update');
+        Route::get('builder-enquiries', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'enquiries'])->middleware('permission:property.view');
+        Route::get('builder-enquiries/export', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'exportEnquiries'])->middleware('permission:property.view');
+        Route::patch('builder-enquiries/{enquiry}', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'updateEnquiry'])->middleware('permission:property.update');
+        Route::post('builder-enquiries/{enquiry}/communications', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'storeCommunication'])->middleware('permission:property.update');
+        Route::get('organizations/{organization}/builder-analytics', [BuilderAnalyticsController::class, 'superAdmin'])->middleware('permission:property.view');
+        Route::get('organizations/{organization}/builder-analytics/export', [BuilderAnalyticsController::class, 'superAdminExport'])->middleware('permission:property.view');
         Route::get('organizations/{organization}/staff', [StaffController::class, 'forOrganization'])->middleware('permission:user.view');
         Route::get('organizations/{organization}/services', [SuperAdminServiceController::class, 'forOrganization'])->middleware('permission:service.view');
         Route::put('organizations/{organization}', [OrganizationController::class, 'update'])->middleware('permission:company.update');
@@ -398,6 +487,8 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('properties', [SuperAdminPropertyController::class, 'index'])->middleware('permission:property.view');
         Route::get('property-features', [PropertyFeatureController::class, 'index'])->middleware('permission:property.view');
         Route::get('property-amenities', [PropertyAmenityController::class, 'index'])->middleware('permission:property.view');
+        Route::post('property-amenity-groups', [PropertyAmenityController::class, 'storeGroup'])->middleware('permission:property.create');
+        Route::put('property-amenity-groups/{propertyFeatureGroup}', [PropertyAmenityController::class, 'updateGroup'])->middleware('permission:property.update');
         Route::post('property-amenities', [PropertyAmenityController::class, 'store'])->middleware('permission:property.create');
         Route::put('property-amenities/{propertyFeature}', [PropertyAmenityController::class, 'update'])->middleware('permission:property.update');
         Route::delete('property-amenities/{propertyFeature}', [PropertyAmenityController::class, 'destroy'])->middleware('permission:property.delete');
@@ -405,12 +496,14 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('properties/map', [SuperAdminPropertyController::class, 'map'])->middleware('permission:property.view');
         Route::post('properties', [SuperAdminPropertyController::class, 'store'])->middleware('permission:property.create');
         Route::get('properties/{propertyListing}', [SuperAdminPropertyController::class, 'show'])->middleware('permission:property.view');
+        Route::get('properties/{propertyListing}/analytics', [PropertyAnalyticsController::class, 'superAdmin'])->middleware('permission:property.view');
         Route::put('properties/{propertyListing}', [SuperAdminPropertyController::class, 'update'])->middleware('permission:property.update');
         Route::delete('properties/{propertyListing}', [SuperAdminPropertyController::class, 'destroy'])->middleware('permission:property.delete');
         Route::patch('properties/{propertyListing}/approve', [SuperAdminPropertyController::class, 'approve'])->middleware('permission:property.approve');
         Route::patch('properties/{propertyListing}/reject', [SuperAdminPropertyController::class, 'reject'])->middleware('permission:property.reject');
         Route::patch('properties/{propertyListing}/publish', [SuperAdminPropertyController::class, 'publish'])->middleware('permission:property.publish');
         Route::patch('properties/{propertyListing}/archive', [SuperAdminPropertyController::class, 'archive'])->middleware('permission:property.archive');
+        Route::patch('properties/{propertyListing}/restore', [SuperAdminPropertyController::class, 'restore'])->middleware('permission:property.update');
         Route::patch('properties/{propertyListing}/verify-location', [SuperAdminPropertyController::class, 'verifyLocation'])->middleware('permission:property.verify_location');
         Route::patch('properties/{propertyListing}/unverify-location', [SuperAdminPropertyController::class, 'unverifyLocation'])->middleware('permission:property.unverify_location');
         Route::get('property-offers', [SuperAdminPropertyOfferController::class, 'index'])->middleware('permission:property.view');
@@ -450,6 +543,16 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('services/{service}', [SuperAdminServiceController::class, 'show'])->middleware('permission:service.view');
         Route::put('services/{service}', [SuperAdminServiceController::class, 'update'])->middleware('permission:service.update');
         Route::delete('services/{service}', [SuperAdminServiceController::class, 'destroy'])->middleware('permission:service.delete');
+        Route::patch('services/{service}/archive', [SuperAdminServiceController::class, 'archive'])->middleware('permission:service.update');
+        Route::patch('services/{service}/restore', [SuperAdminServiceController::class, 'restore'])->middleware('permission:service.update');
+        Route::patch('builder-projects/{builderProject}/archive', [SuperAdminBuilderProjectController::class, 'archive'])->middleware('permission:property.update');
+        Route::patch('builder-projects/{builderProject}/restore', [SuperAdminBuilderProjectController::class, 'restore'])->middleware('permission:property.update');
+        Route::get('home-designs', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'index'])->middleware('permission:property.view');
+        Route::get('home-designs/{homeDesign}', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'show'])->middleware('permission:property.view');
+        Route::patch('home-designs/{homeDesign}/approve', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'approve'])->middleware('permission:property.approve');
+        Route::patch('home-designs/{homeDesign}/reject', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'reject'])->middleware('permission:property.reject');
+        Route::patch('home-designs/{homeDesign}/archive', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'archive'])->middleware('permission:property.update');
+        Route::patch('home-designs/{homeDesign}/restore', [\App\Http\Controllers\Api\SuperAdmin\HomeDesignController::class, 'restore'])->middleware('permission:property.update');
         Route::get('service-media/{serviceMedia}', [ServiceMediaController::class, 'show']);
         Route::delete('service-media/{serviceMedia}', [ServiceMediaController::class, 'destroy']);
 

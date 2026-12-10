@@ -31,7 +31,7 @@ class CheckoutInvitationController extends Controller
             'billing_cycle' => ['required', 'in:monthly,yearly,annual'],
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150'],
-            'phone' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
             'business_type' => ['required', 'in:organisation,company,solo_trader'],
             'abn_number' => ['required', 'string', 'max:20'],
@@ -88,7 +88,7 @@ class CheckoutInvitationController extends Controller
             'plan_id' => ['required', 'uuid', 'exists:subscription_plans,id'],
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150'],
-            'phone' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
             'message' => ['required', 'string', 'max:5000'],
         ]);
@@ -186,7 +186,7 @@ class CheckoutInvitationController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150'],
-            'phone' => ['required', 'string', 'max:30'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
             'business_type' => ['nullable', 'in:organisation,company,solo_trader'],
             'abn_number' => ['nullable', 'string', 'max:20'],

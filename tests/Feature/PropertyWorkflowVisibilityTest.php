@@ -42,7 +42,7 @@ class PropertyWorkflowVisibilityTest extends TestCase
             ->assertJsonPath('data.price', $newPrice);
     }
 
-    public function test_published_property_requires_review_after_address_edit(): void
+    public function test_published_property_remains_public_after_address_edit(): void
     {
         $this->seed();
 
@@ -58,10 +58,10 @@ class PropertyWorkflowVisibilityTest extends TestCase
         ])->assertOk();
 
         $property->refresh();
-        $this->assertSame(PropertyWorkflow::STATUS_PENDING_REVIEW, $property->status);
+        $this->assertSame(PropertyWorkflow::STATUS_PUBLISHED, $property->status);
         $this->assertNotNull($property->published_at);
 
-        $this->getJson('/api/seeker/properties/' . $property->generated_id)->assertNotFound();
+        $this->getJson('/api/seeker/properties/' . $property->generated_id)->assertOk();
     }
 
     public function test_pending_verified_property_is_published_when_approved(): void

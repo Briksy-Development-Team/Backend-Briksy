@@ -100,6 +100,20 @@ class BuilderProjectController extends Controller
         return $this->success([], 'Builder project deleted successfully.');
     }
 
+    public function archive(Request $request, BuilderProject $builderProject)
+    {
+        abort_unless($builderProject->organization_id === $request->user()->organization_id, 404);
+        $builderProject->update(['status' => PropertyWorkflow::STATUS_ARCHIVED]);
+        return $this->success([], 'Builder project archived successfully.');
+    }
+
+    public function restore(Request $request, BuilderProject $builderProject)
+    {
+        abort_unless($builderProject->organization_id === $request->user()->organization_id, 404);
+        $builderProject->update(['status' => PropertyWorkflow::STATUS_PUBLISHED]);
+        return $this->success([], 'Builder project restored successfully.');
+    }
+
     private function validatedProjectData(Request $request, bool $includeStatus = false): array
     {
         $rules = [

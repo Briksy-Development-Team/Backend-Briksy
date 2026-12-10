@@ -68,7 +68,9 @@ class MarketingReelService
     public function limit(Organization $organization): ?int
     {
         $subscription = $organization->currentSubscription()->with('plan')->first();
-        $feature = collect($subscription?->plan?->features ?? [])->first(
+        // Legacy plans can contain duplicate feature rows. The last row is
+        // the value shown and edited by the plan UI, so it must win.
+        $feature = collect($subscription?->plan?->features ?? [])->reverse()->first(
             fn (array $item): bool => in_array(strtolower((string) ($item['name'] ?? '')), ['reels', 'marketing content', 'marketing content (shorts/reels)'], true)
         );
         if (!$subscription || !$feature || !($feature['enabled'] ?? false)) return 0;

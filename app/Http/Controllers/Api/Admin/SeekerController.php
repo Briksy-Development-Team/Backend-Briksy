@@ -100,7 +100,7 @@ class SeekerController extends Controller
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', 'max:150'],
             'display_name' => ['nullable', 'string', 'max:120'],
-            'mobile_number' => ['nullable', 'string', 'max:30'],
+            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'admin_notes' => ['nullable', 'string'],
         ]);
 

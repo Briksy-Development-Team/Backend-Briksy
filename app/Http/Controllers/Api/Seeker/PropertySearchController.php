@@ -8,11 +8,14 @@ use App\Http\Resources\Seeker\PropertyListingResource;
 use App\Models\PropertyListing;
 use App\Models\SubscriptionAddon;
 use App\Models\VisitorLog;
+use App\Services\PropertyAnalyticsService;
 use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Support\Facades\Schema;
 
 class PropertySearchController extends Controller
 {
+    public function __construct(private readonly PropertyAnalyticsService $analytics) {}
+
     public function index(PropertyListingIndexRequest $request)
     {
         $query = PropertyListing::query()
@@ -168,6 +171,7 @@ class PropertySearchController extends Controller
         $property = $query->findOrFail($propertyListing->id);
 
         $this->recordVisit($property, request());
+        $this->analytics->record($property, request(), 'property_view');
 
         return $this->success(
             new PropertyListingResource($property),

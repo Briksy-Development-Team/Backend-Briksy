@@ -101,7 +101,7 @@ class AbnVerificationTest extends TestCase
             'trading_name' => 'Briksy',
             'business_type' => 'company',
             'abn_number' => '51824753556',
-            'contact_phone' => '0400000000',
+            'contact_phone' => '+61 400 000 000',
             'address' => '123 Collins St',
             'state' => 'VIC',
             'postcode' => '3000',

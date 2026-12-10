@@ -7,6 +7,7 @@ use App\Models\PropertyFeature;
 use App\Models\PropertyFeatureGroup;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class PropertyAmenityController extends Controller
 {
@@ -28,6 +29,31 @@ class PropertyAmenityController extends Controller
                 'is_active' => (bool) $feature->is_active,
             ])->all(),
         ])->values()->all(), 'Property amenities retrieved successfully.');
+    }
+
+    public function storeGroup(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'slug' => ['nullable', 'string', 'max:100', 'unique:property_feature_groups,slug'],
+            'sort_order' => ['sometimes', 'integer', 'min:0'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+        $data['slug'] = Str::slug($data['slug'] ?? $data['name']);
+        return $this->created($this->group(PropertyFeatureGroup::create($data)), 'Amenity category created successfully.');
+    }
+
+    public function updateGroup(Request $request, PropertyFeatureGroup $propertyFeatureGroup): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'slug' => ['nullable', 'string', 'max:100', Rule::unique('property_feature_groups', 'slug')->ignore($propertyFeatureGroup->id)],
+            'sort_order' => ['sometimes', 'integer', 'min:0'],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+        $data['slug'] = Str::slug($data['slug'] ?? $data['name']);
+        $propertyFeatureGroup->update($data);
+        return $this->success($this->group($propertyFeatureGroup->fresh()), 'Amenity category updated successfully.');
     }
 
     public function store(Request $request): \Illuminate\Http\JsonResponse
@@ -79,6 +105,18 @@ class PropertyAmenityController extends Controller
             'sort_order' => $feature->sort_order,
             'is_active' => (bool) $feature->is_active,
             'value_type' => $feature->value_type ?: 'boolean',
+        ];
+    }
+
+    private function group(PropertyFeatureGroup $group): array
+    {
+        return [
+            'id' => $group->id,
+            'name' => $group->name,
+            'slug' => $group->slug,
+            'sort_order' => $group->sort_order,
+            'is_active' => (bool) $group->is_active,
+            'features' => [],
         ];
     }
 }

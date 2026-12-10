@@ -106,6 +106,7 @@ class BillingController extends Controller
             'addons' => ['required', 'array', 'min:1'],
             'addons.*.addon_id' => ['required', 'uuid', 'exists:addons,id'],
             'addons.*.quantity' => ['nullable', 'integer', 'min:1'],
+            'addons.*.duration_months' => ['nullable', 'integer', 'min:1', 'max:12'],
         ]);
         $organization = $this->organization($request);
         $subscription = $organization->currentSubscription;
@@ -114,6 +115,7 @@ class BillingController extends Controller
         $selected = collect($validated['addons'])->map(fn (array $item): array => [
             'addon_id' => $item['addon_id'],
             'quantity' => max(1, (int) ($item['quantity'] ?? 1)),
+            'duration_months' => max(1, min(12, (int) ($item['duration_months'] ?? 1))),
         ]);
         $addons = Addon::query()->whereIn('id', $selected->pluck('addon_id'))->where('is_active', true)->get()->keyBy('id');
         if ($addons->count() !== $selected->pluck('addon_id')->unique()->count()) {
@@ -137,12 +139,7 @@ class BillingController extends Controller
 
         $lineItems = $selected->map(function (array $item) use ($addons): array {
             $addon = $addons[$item['addon_id']];
-            $amount = match ($addon->pricing_type) {
-                'monthly' => $addon->monthly_price,
-                'yearly' => $addon->yearly_price,
-                'one_time' => $addon->one_time_price,
-                default => null,
-            };
+            $amount = $this->standaloneAddonAmount($addon, $item['duration_months']);
             abort_unless($amount !== null && (float) $amount > 0, 422, "Add-on {$addon->name} does not have a purchasable price.");
             return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $amount * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
         })->values()->all();
@@ -151,12 +148,17 @@ class BillingController extends Controller
             'mode' => 'payment',
             'customer' => $customerId,
             'line_items' => $lineItems,
+            // Standalone add-on purchases must create a Stripe invoice too;
+            // otherwise they are paid Checkout sessions but never appear in
+            // the organization's invoice history.
+            'invoice_creation' => ['enabled' => true],
             'payment_intent_data' => ['setup_future_usage' => 'off_session'],
             'success_url' => config('services.stripe.success_url'),
             'cancel_url' => config('services.stripe.cancel_url'),
             'metadata' => [
                 'organization_id' => $organization->id,
                 'addon_purchase' => '1',
+                'addon_invoice_enabled' => '1',
                 'addons' => $selected->toJson(),
                 'currency' => strtoupper((string) ($addons->first()->currency ?? config('services.stripe.currency', 'AUD'))),
             ],
@@ -189,7 +191,7 @@ class BillingController extends Controller
             ->latest()
             ->first();
         $previousRecurringAddons = $previousSubscription?->addons
-            ->filter(fn (SubscriptionAddon $addon): bool => in_array($addon->billing_cycle, ['monthly', 'yearly'], true))
+            ->filter(fn (SubscriptionAddon $addon): bool => $addon->isCurrentlyActive() && in_array($addon->billing_cycle, ['monthly', 'yearly'], true))
             ->map(fn (SubscriptionAddon $addon): array => [
                 'addon_id' => $addon->addon_id,
                 'quantity' => (int) $addon->quantity,
@@ -398,7 +400,28 @@ class BillingController extends Controller
         }
 
         try {
-            $invoices = (new StripeClient(config('services.stripe.secret')))->invoices->all([
+            $stripe = new StripeClient(config('services.stripe.secret'));
+
+            // Backfill invoice records for legacy add-on payments the first
+            // time invoice history is opened. The checkout session metadata
+            // makes this idempotent and no second payment is created.
+            $legacySessionIds = $subscription
+                ? $subscription->addons()
+                    ->whereNotNull('stripe_checkout_session_id')
+                    ->pluck('stripe_checkout_session_id')
+                    ->unique()
+                    ->values()
+                : collect();
+            foreach ($legacySessionIds as $sessionId) {
+                $session = $stripe->checkout->sessions->retrieve($sessionId, [
+                    'expand' => ['payment_intent.payment_method'],
+                ]);
+                if ($session->status === 'complete' && data_get($session->metadata, 'addon_purchase') === '1') {
+                    app(AddonCheckoutService::class)->complete($session, $organization->fresh(['currentSubscription']), $stripe);
+                }
+            }
+
+            $invoices = $stripe->invoices->all([
                 'customer' => $customerId,
                 'limit' => 100,
             ]);
@@ -658,6 +681,17 @@ class BillingController extends Controller
             default => $billingCycle === 'yearly'
                 ? ($addon->yearly_price ?? $addon->monthly_price ?? $addon->one_time_price ?? 0)
                 : ($addon->monthly_price ?? $addon->one_time_price ?? 0),
+        };
+    }
+
+    private function standaloneAddonAmount(Addon $addon, int $durationMonths): ?float
+    {
+        return match ($addon->pricing_type) {
+            'monthly' => $addon->monthly_price !== null ? (float) $addon->monthly_price * $durationMonths : null,
+            'yearly' => $addon->yearly_price !== null ? (float) $addon->yearly_price * $durationMonths / 12 : null,
+            'one_time' => $addon->one_time_price !== null ? (float) $addon->one_time_price : null,
+            'usage_based' => $addon->monthly_price !== null ? (float) $addon->monthly_price * $durationMonths : $addon->one_time_price,
+            default => null,
         };
     }
 }

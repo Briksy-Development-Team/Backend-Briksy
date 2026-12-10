@@ -125,6 +125,31 @@ class Organization extends Model
         return $this->hasMany(BuilderProject::class, 'organization_id');
     }
 
+    public function builderProfile(): HasOne
+    {
+        return $this->hasOne(BuilderProfile::class, 'organization_id');
+    }
+
+    public function homeDesigns(): HasMany
+    {
+        return $this->hasMany(HomeDesign::class, 'organization_id');
+    }
+
+    public function displayHomes(): HasMany
+    {
+        return $this->hasMany(BuilderDisplayHome::class, 'organization_id');
+    }
+
+    public function houseLandPackages(): HasMany
+    {
+        return $this->hasMany(BuilderHouseLandPackage::class, 'organization_id');
+    }
+
+    public function builderEnquiries(): HasMany
+    {
+        return $this->hasMany(BuilderEnquiry::class, 'organization_id');
+    }
+
     public function inquiries(): HasMany
     {
         return $this->hasMany(Inquiry::class, 'organization_id');

@@ -15,7 +15,7 @@ class MarketingReel extends Model
     protected $keyType = 'string';
     public $incrementing = false;
 
-    protected $fillable = ['organization_id', 'model_type', 'model_id', 'file_url', 'sort_order'];
+    protected $fillable = ['organization_id', 'model_type', 'model_id', 'file_url', 'thumbnail_url', 'sort_order'];
 
     public function model(): MorphTo
     {

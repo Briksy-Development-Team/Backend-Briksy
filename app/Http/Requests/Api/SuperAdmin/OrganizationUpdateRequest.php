@@ -31,7 +31,7 @@ class OrganizationUpdateRequest extends FormRequest
             'type_id' => ['sometimes', 'uuid', 'exists:organization_types,id'],
             'plan_id' => ['nullable', 'uuid', 'exists:subscription_plans,id'],
             'contact_email' => ['nullable', 'email', 'max:150'],
-            'contact_phone' => ['nullable', 'string', 'max:30'],
+            'contact_phone' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'address' => ['nullable', 'string'],
             'state' => ['nullable', 'string', 'max:50'],
             'postcode' => ['nullable', 'string', 'max:10'],

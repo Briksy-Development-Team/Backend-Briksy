@@ -19,7 +19,7 @@ class StaffStoreRequest extends FormRequest
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'password' => ['required', Password::min(8)->mixedCase()->numbers()->symbols()],
-            'mobile_number' => ['nullable', 'string', 'max:30', 'unique:users,mobile_number'],
+            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/', 'unique:users,mobile_number'],
             'display_name' => ['nullable', 'string', 'max:120'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', 'exists:permissions,name'],

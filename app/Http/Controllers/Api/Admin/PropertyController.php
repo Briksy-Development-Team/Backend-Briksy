@@ -82,6 +82,7 @@ class PropertyController extends Controller
             'organization.organizationType',
             'creator',
             'media',
+            'marketingReels',
             'propertyType',
             'features.group',
             'reviewer',
@@ -285,27 +286,11 @@ class PropertyController extends Controller
         $validated['location_verified_by'] = $propertyListing->location_verified_by;
         $validated['location_verified_at'] = $propertyListing->location_verified_at;
 
-        $addressChanged = $this->hasAddressChanged($propertyListing, $validated);
-        // Media-only edits must not put an already approved/published property
-        // back into the review queue. Any media upload is intentionally
-        // excluded from the review transition, even if the form resends or
-        // changes other property fields alongside the file.
-        $requiresReview = !$this->hasUploadedMedia($request)
-            && $addressChanged
-            && $propertyListing->status !== PropertyWorkflow::STATUS_PENDING_REVIEW;
-
-        if ($requiresReview) {
-            $validated['status'] = PropertyWorkflow::STATUS_PENDING_REVIEW;
-            $validated['submitted_at'] = now();
-            $validated['reviewed_by'] = null;
-            $validated['reviewed_at'] = null;
-            $validated['rejection_reason'] = null;
-            $validated['published_at'] = $propertyListing->status === PropertyWorkflow::STATUS_PUBLISHED
-                ? ($propertyListing->published_at ?? now())
-                : null;
-        } else {
-            unset($validated['status']);
-        }
+        // Review is required only when a property is created. Normal edits,
+        // including address, media, and amenity changes, preserve the current
+        // publication status and never resubmit the listing to Superadmin.
+        $requiresReview = false;
+        unset($validated['status']);
 
         $typeId = $validated['property_type_id'] ?? $propertyListing->property_type_id;
         $typeCategory = \App\Models\PropertyType::query()->whereKey($typeId)->value('category');
@@ -335,38 +320,8 @@ class PropertyController extends Controller
             $propertyListing->fresh()->toArray(),
             ['title' => 'Property updated']
         );
-        if ($requiresReview) {
-            $this->recordPropertyActivity(
-                $request,
-                $propertyListing,
-                PropertyWorkflow::ACTION_SUBMITTED,
-                sprintf('Property "%s" resubmitted for review.', $propertyListing->title),
-                null,
-                ['status' => PropertyWorkflow::STATUS_PENDING_REVIEW],
-                ['title' => 'Resubmitted for review']
-            );
-        }
-
         $propertyListing->load(['organization.organizationType', 'creator', 'media', 'marketingReels', 'propertyType', 'features.group', 'reviewer', 'locationVerifier', 'activityLogs.user']);
         $propertyListing->loadMissing('offers.creator');
-
-        if ($requiresReview) {
-            $this->notificationService->notifySuperAdminTeam(
-                $this->notificationService->buildPayload(
-                    PropertyWorkflow::ACTION_SUBMITTED,
-                    'Property resubmitted for review',
-                    sprintf('Property "%s" was resubmitted by %s.', $propertyListing->title, $request->user()?->name ?? 'a user'),
-                    PropertyListing::class,
-                    $propertyListing->id,
-                    "/super-admin/property-management/{$propertyListing->generated_id}",
-                    'high',
-                    $request->user()?->id,
-                    $propertyListing->org_id
-                ),
-            'Property resubmitted for review',
-            'Review property'
-            );
-        }
 
         return $this->success(
             new AdminPropertyListingResource($propertyListing),
@@ -412,6 +367,22 @@ class PropertyController extends Controller
         $propertyListing->delete();
 
         return $this->success([], 'Property listing deleted successfully.');
+    }
+
+    public function archive(Request $request, PropertyListing $propertyListing): JsonResponse
+    {
+        $this->assertPropertyCategory($request);
+        abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
+        $propertyListing->update(['status' => \App\Support\Properties\PropertyWorkflow::STATUS_ARCHIVED]);
+        return $this->success([], 'Property listing archived successfully.');
+    }
+
+    public function restore(Request $request, PropertyListing $propertyListing): JsonResponse
+    {
+        $this->assertPropertyCategory($request);
+        abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
+        $propertyListing->update(['status' => \App\Support\Properties\PropertyWorkflow::STATUS_PUBLISHED]);
+        return $this->success([], 'Property listing restored successfully.');
     }
 
     private function isInAdminOrganization(Request $request, PropertyListing $propertyListing): bool

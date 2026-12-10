@@ -24,7 +24,7 @@ class StoreInquiryRequest extends FormRequest
             'message' => ['nullable', 'string', 'max:5000'],
             'seeker_name' => ['required', 'string', 'max:120'],
             'seeker_email' => ['required', 'email', 'max:150'],
-            'seeker_phone' => ['required', 'string', 'max:30'],
+            'seeker_phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
         ];
     }
 }

@@ -34,7 +34,8 @@ class DashboardController extends Controller
     {
         $organization = $this->organization($request);
         $category = $organization->organizationType?->slug;
-        $propertyWorkflow = $category === 'real-estate';
+        // Builders can manage property listings alongside their projects.
+        $propertyWorkflow = in_array($category, ['real-estate', 'builders'], true);
         $serviceWorkflow = $category === 'trades-professionals';
         $buyerWorkflow = in_array($category, ['buyers-agent', 'real-estate-agent'], true);
         $builderWorkflow = $category === 'builders';

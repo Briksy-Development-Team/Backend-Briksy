@@ -15,6 +15,7 @@ use App\Models\Organization;
 use App\Services\BuilderAnalyticsService;
 use App\Services\NotificationService;
 use App\Support\Properties\PropertyWorkflow;
+use App\Rules\AustralianMobile;
 use Illuminate\Http\Request;
 
 class BuilderEnquiryController extends Controller
@@ -40,7 +41,7 @@ class BuilderEnquiryController extends Controller
             'enquiry_type' => ['nullable', 'in:general_builder,home_design,request_quotation,display_home,display_home_appointment,house_land_package,information_pack,customisation_consultation,knockdown_rebuild'],
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:255'],
-            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
+            'mobile_number' => ['nullable', 'string', 'max:30', new AustralianMobile],
             'preferred_contact_method' => ['nullable', 'in:email,phone,sms'],
             // Keep older mobile clients compatible; the current web builder flow sends and requires this value in the UI.
             'privacy_acknowledged' => ['sometimes', 'accepted'],

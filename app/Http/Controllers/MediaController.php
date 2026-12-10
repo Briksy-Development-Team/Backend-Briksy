@@ -90,6 +90,7 @@ class MediaController extends Controller
         $homeDesign = $media->homeDesign;
         $displayHome = $media->displayHome;
         $houseLandPackage = $media->houseLandPackage;
+        $agentProfile = $media->agentProfile;
         $canManageListing = $user->isSuperAdmin()
             || $user->isGlobalStaff()
             || ($user->organization_id && $propertyListing?->org_id === $user->organization_id)
@@ -99,6 +100,8 @@ class MediaController extends Controller
         $canManageListing = $canManageListing
             || ($user->organization_id && $displayHome?->organization_id === $user->organization_id)
             || ($user->organization_id && $houseLandPackage?->organization_id === $user->organization_id);
+        $canManageListing = $canManageListing
+            || ($user->organization_id && $agentProfile?->organization_id === $user->organization_id);
 
         abort_unless($canManageListing, 403);
 

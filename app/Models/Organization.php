@@ -120,6 +120,16 @@ class Organization extends Model
         return $this->hasMany(User::class, 'organization_id');
     }
 
+    public function agentProfiles(): HasMany
+    {
+        return $this->hasMany(AgentProfile::class);
+    }
+
+    public function publicAgentProfiles(): HasMany
+    {
+        return $this->agentProfiles()->publiclyVisible()->orderBy('display_name');
+    }
+
     public function builderProjects(): HasMany
     {
         return $this->hasMany(BuilderProject::class, 'organization_id');

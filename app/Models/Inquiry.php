@@ -26,6 +26,7 @@ class Inquiry extends Model
         'plan_id',
         'company_name',
         'staff_id',
+        'agent_profile_id',
         'lead_source',
         'seeker_name',
         'seeker_email',
@@ -72,6 +73,11 @@ class Inquiry extends Model
     public function staff(): BelongsTo
     {
         return $this->belongsTo(User::class, 'staff_id');
+    }
+
+    public function agentProfile(): BelongsTo
+    {
+        return $this->belongsTo(AgentProfile::class, 'agent_profile_id');
     }
 
     public function organization(): BelongsTo

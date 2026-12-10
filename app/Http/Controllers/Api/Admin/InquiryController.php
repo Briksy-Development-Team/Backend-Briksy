@@ -19,7 +19,7 @@ class InquiryController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Inquiry::query()
-            ->with(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan']);
+            ->with(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile']);
 
         $this->scopeToAdminOrganization($query, $request);
         if ($request->boolean('pricing_only') || str_contains($request->path(), 'pricing-inquiries')) {
@@ -57,7 +57,7 @@ class InquiryController extends Controller
 
     public function show(Request $request, Inquiry $inquiry): JsonResponse
     {
-        $inquiry->load(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan']);
+        $inquiry->load(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile']);
 
         abort_unless($this->canAccessInquiry($request, $inquiry), 403);
 
@@ -105,6 +105,11 @@ class InquiryController extends Controller
         abort_unless($organizationId, 403);
 
         $query->where('organization_id', $organizationId);
+        if ($request->user()?->hasRole('admin_staff')) {
+            $query->where(function (Builder $staffQuery) use ($request): void {
+                $staffQuery->where('staff_id', $request->user()->id)->orWhereHas('agentProfile', fn (Builder $profileQuery) => $profileQuery->where('user_id', $request->user()->id));
+            });
+        }
         $allowedSources = $this->allowedLeadSources($request);
         if ($allowedSources !== null) {
             $query->whereIn('lead_source', $allowedSources);
@@ -117,7 +122,8 @@ class InquiryController extends Controller
             return true;
         }
 
-        return (string) $inquiry->organization_id === (string) $request->user()?->organization_id;
+        if ((string) $inquiry->organization_id !== (string) $request->user()?->organization_id) return false;
+        return !$request->user()?->hasRole('admin_staff') || $inquiry->staff_id === $request->user()->id || $inquiry->agentProfile?->user_id === $request->user()->id;
     }
 
     private function isSuperAdminRoute(Request $request): bool

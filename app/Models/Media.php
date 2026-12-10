@@ -24,6 +24,7 @@ class Media extends Model
         'builder_profile_id',
         'builder_display_home_id',
         'builder_house_land_package_id',
+        'agent_profile_id',
         'file_url',
         'media_type',
         'document_category',
@@ -59,5 +60,10 @@ class Media extends Model
     public function houseLandPackage(): BelongsTo
     {
         return $this->belongsTo(BuilderHouseLandPackage::class, 'builder_house_land_package_id');
+    }
+
+    public function agentProfile(): BelongsTo
+    {
+        return $this->belongsTo(AgentProfile::class, 'agent_profile_id');
     }
 }

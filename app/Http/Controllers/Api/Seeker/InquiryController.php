@@ -10,6 +10,7 @@ use App\Models\Inquiry;
 use App\Models\Organization;
 use App\Models\PropertyListing;
 use App\Models\User;
+use App\Models\AgentProfile;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,14 @@ class InquiryController extends Controller
         if ($staffId = $request->input('staff_id')) {
             $staff = User::query()->whereKey($staffId)->where('organization_id', $organization->id)->firstOrFail();
         }
+        $agentProfile = null;
+        if ($agentProfileId = $request->input('agent_profile_id')) {
+            $agentProfile = AgentProfile::query()->whereKey($agentProfileId)
+                ->where('organization_id', $organization->id)->publiclyVisible()->firstOrFail();
+            if (!$staff) {
+                $staff = $agentProfile->user;
+            }
+        }
         $leadSource = $request->input('lead_source')
             ?? ($request->filled('property_listing_id') ? 'property_listing' : 'direct');
         $inquiryData = [
@@ -64,6 +73,7 @@ class InquiryController extends Controller
             'organization_id' => $request->input('organization_id'),
             'property_listing_id' => $request->input('property_listing_id'),
             'staff_id' => $request->input('staff_id'),
+            'agent_profile_id' => $agentProfile?->id,
             'user_id' => $authUser?->id,
             'subject' => $request->input('subject'),
             'interested_in' => array_values(array_unique($request->input('interested_in', []))),
@@ -78,7 +88,7 @@ class InquiryController extends Controller
             $inquiryData['lead_source'] = $leadSource;
         }
 
-        $recipient = $staff?->email ?: $organization->contact_email;
+        $recipient = $agentProfile?->professional_email ?: $staff?->email ?: $organization->contact_email;
         // A browser retry after an SMTP failure must not create another enquiry.
         // Match the same submission for a short window while still allowing a
         // user to submit the same message again later.
@@ -89,6 +99,7 @@ class InquiryController extends Controller
             ->where('seeker_email', $inquiryData['seeker_email'])
             ->where('property_listing_id', $inquiryData['property_listing_id'])
             ->where('staff_id', $inquiryData['staff_id'])
+            ->where('agent_profile_id', $inquiryData['agent_profile_id'])
             ->where('created_at', '>=', now()->subMinutes(10))
             ->latest()
             ->first();

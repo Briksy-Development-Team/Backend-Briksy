@@ -43,7 +43,7 @@ class OrganizationSearchController extends Controller
                             });
                     });
             })
-            ->with(['organizationType', 'builderProfile.media', 'currentSubscription.plan', 'currentSubscription.addons.addon', 'services.media', 'ownedServices.media', 'serviceGroups']);
+            ->with(['organizationType', 'builderProfile.media', 'publicAgentProfiles.user', 'publicAgentProfiles.agentType', 'publicAgentProfiles.media', 'publicAgentProfiles' => fn ($profileQuery) => $profileQuery->withCount('properties'), 'currentSubscription.plan', 'currentSubscription.addons.addon', 'services.media', 'ownedServices.media', 'serviceGroups']);
 
         if ($viewerId = $request->user('sanctum')?->id) {
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);
@@ -160,6 +160,10 @@ class OrganizationSearchController extends Controller
         $organization->load([
             'organizationType',
             'builderProfile.media',
+            'publicAgentProfiles.user',
+            'publicAgentProfiles.agentType',
+            'publicAgentProfiles.media',
+            'publicAgentProfiles' => fn ($profileQuery) => $profileQuery->withCount('properties'),
             'currentSubscription.plan',
             'services.media',
             'ownedServices.media',

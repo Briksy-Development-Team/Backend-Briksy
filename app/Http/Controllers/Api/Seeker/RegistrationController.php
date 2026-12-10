@@ -16,6 +16,9 @@ use App\Services\Webhooks\WebhookDispatcherService;
 use App\Exceptions\AbnLookupUnavailableException;
 use App\Exceptions\AbnLookupVerificationException;
 use App\Support\Business\PlanCapabilityResolver;
+use App\Rules\AustralianMobile;
+use App\Rules\AustralianState;
+use App\Rules\AustralianPostcode;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -208,10 +211,10 @@ class RegistrationController extends Controller
             'referral_code' => ['nullable', 'string', 'max:50'],
             'abn_number' => ['required', 'string', 'size:11'],
             'contact_email' => ['nullable', 'email', 'max:150'],
-            'contact_phone' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
+            'contact_phone' => ['nullable', 'string', 'max:30', new AustralianMobile],
             'address' => ['nullable', 'string'],
-            'state' => ['nullable', 'string', 'max:50'],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'state' => ['nullable', new AustralianState],
+            'postcode' => ['nullable', new AustralianPostcode],
             'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 

@@ -34,6 +34,8 @@ class AdminInquiryResource extends JsonResource
             'seeker_email' => $this->seeker_email,
             'seeker_phone' => $this->seeker_phone,
             'property_listing_id' => $this->property_listing_id,
+            'agent_profile_id' => $this->agent_profile_id,
+            'agent_profile' => $this->whenLoaded('agentProfile', fn () => $this->agentProfile ? ['id' => $this->agentProfile->id, 'slug' => $this->agentProfile->slug, 'display_name' => $this->agentProfile->display_name] : null),
             'property_title' => $property?->title,
             'property_address' => $property?->full_address ?: $property?->address,
             'property_areas' => $property ? [

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Seeker\CollectionController;
 use App\Http\Controllers\Api\Admin\SeekerController as AdminSeekerController;
 use App\Http\Controllers\Api\Admin\OrganizationController as AdminOrganizationController;
 use App\Http\Controllers\Api\Admin\StaffController as AdminStaffController;
+use App\Http\Controllers\Api\Admin\AgentProfileController as AdminAgentProfileController;
 use App\Http\Controllers\Api\Admin\PlanRequestController as AdminPlanRequestController;
 use App\Http\Controllers\Api\Admin\InquiryController as AdminInquiryController;
 use App\Http\Controllers\Api\Admin\OrderController as AdminOrderController;
@@ -20,6 +21,8 @@ use App\Http\Controllers\Api\Admin\ReferralController as AdminReferralController
 use App\Http\Controllers\Api\Seeker\InquiryController;
 use App\Http\Controllers\Api\Seeker\BuilderEnquiryController;
 use App\Http\Controllers\Api\Seeker\OrganizationSearchController;
+use App\Http\Controllers\Api\Seeker\AgentProfileController as SeekerAgentProfileController;
+use App\Http\Controllers\Api\AgentAnalyticsController;
 use App\Http\Controllers\Api\Seeker\PropertySearchController;
 use App\Http\Controllers\Api\Seeker\ServiceSearchController;
 use App\Http\Controllers\Api\Seeker\SubscriptionPlanController as SeekerSubscriptionPlanController;
@@ -64,6 +67,7 @@ use App\Http\Controllers\Api\SuperAdmin\ActivityLogController as SuperAdminActiv
 use App\Http\Controllers\Api\SuperAdmin\ReferralController as SuperAdminReferralController;
 use App\Http\Controllers\Api\SuperAdmin\SeekerController as SuperAdminSeekerController;
 use App\Http\Controllers\Api\SuperAdmin\StaffController;
+use App\Http\Controllers\Api\SuperAdmin\AgentProfileController as SuperAdminAgentProfileController;
 use App\Http\Controllers\Api\PropertyAnalyticsController;
 use App\Http\Controllers\Api\BuilderAnalyticsController;
 use App\Http\Controllers\Api\Admin\PropertyController as AdminPropertyController;
@@ -125,6 +129,9 @@ Route::prefix('seeker')->group(function (): void {
     Route::get('services/{service}', [ServiceSearchController::class, 'show']);
 
     Route::get('organizations', [OrganizationSearchController::class, 'index']);
+    Route::get('agents', [SeekerAgentProfileController::class, 'index'])->name('seeker.agent.index');
+    Route::get('agents/{agentProfile}', [SeekerAgentProfileController::class, 'show'])->name('seeker.agent.show');
+    Route::post('agents/{agentProfile}/analytics/events', [AgentAnalyticsController::class, 'track']);
     Route::get('organizations/{organization}', [OrganizationSearchController::class, 'show']);
     Route::get('organizations/{organization}/builder-projects', [OrganizationSearchController::class, 'builderProjects']);
     Route::get('builder-projects/{builderProject}', [OrganizationSearchController::class, 'builderProject']);
@@ -238,6 +245,20 @@ Route::prefix('admin')->group(function (): void {
 
         Route::get('settings', [AdminSettingController::class, 'index'])->middleware('permission:settings.view');
         Route::patch('settings', [AdminSettingController::class, 'update'])->middleware('permission:settings.update');
+        Route::get('agent-profiles', [AdminAgentProfileController::class, 'index'])->middleware('permission:user.view');
+        Route::post('agent-profiles', [AdminAgentProfileController::class, 'store'])->middleware('permission:user.create');
+        Route::get('agent-profiles/me', [AdminAgentProfileController::class, 'own'])->middleware('permission:settings.view');
+        Route::patch('agent-profiles/me', [AdminAgentProfileController::class, 'updateOwn'])->middleware('permission:settings.update');
+        Route::get('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'show'])->middleware('permission:user.view');
+        Route::patch('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'update'])->middleware('permission:user.update');
+        Route::get('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'properties'])->middleware('permission:user.view');
+        Route::put('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'assignProperties'])->middleware('permission:user.update');
+        Route::get('agent-profiles/{agentProfile}/analytics', [AgentAnalyticsController::class, 'admin'])->middleware('permission:user.view');
+        Route::post('agent-profiles/{agentProfile}/submit', [AdminAgentProfileController::class, 'submit'])->middleware('permission:settings.update');
+        Route::post('agent-profiles/{agentProfile}/review', [AdminAgentProfileController::class, 'review'])->middleware('permission:user.update');
+        Route::get('agent-profiles/{agentProfile}/events', [AdminAgentProfileController::class, 'events'])->middleware('permission:user.view');
+        Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware('permission:settings.update');
+        Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware('permission:settings.update');
         Route::prefix('webhooks')->group(function (): void {
             Route::get('/', [AdminWebhookController::class, 'index'])->middleware('permission:webhook.view');
             Route::get('stats', [AdminWebhookController::class, 'stats'])->middleware('permission:webhook.view');
@@ -322,10 +343,10 @@ Route::prefix('admin')->group(function (): void {
         Route::post('inclusion-packages', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'store'])->middleware(['module:builder_management', 'permission:project.create']);
         Route::put('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'update'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::patch('inclusion-packages/{inclusionPackage}/archive', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
-        Route::get('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'profile'])->middleware(['module:builder_management', 'permission:company.view']);
-        Route::put('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateProfile'])->middleware(['module:builder_management', 'permission:company.update']);
-        Route::post('builder-profile/documents', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadProfileDocuments'])->middleware(['module:builder_management', 'permission:company.update']);
-        Route::post('builder-profile/submit', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'submitProfile'])->middleware(['module:builder_management', 'permission:company.update']);
+        Route::get('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'profile'])->middleware(['module:builder_management', 'permission:company.view|project.view']);
+        Route::put('builder-profile', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateProfile'])->middleware(['module:builder_management', 'permission:company.update|project.update']);
+        Route::post('builder-profile/documents', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadProfileDocuments'])->middleware(['module:builder_management', 'permission:company.update|project.update']);
+        Route::post('builder-profile/submit', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'submitProfile'])->middleware(['module:builder_management', 'permission:company.update|project.update']);
         Route::get('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'displayHomes'])->middleware(['module:builder_management', 'permission:project.view']);
         Route::post('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storeDisplayHome'])->middleware(['module:builder_management', 'permission:project.create']);
         Route::put('display-homes/{displayHome}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
@@ -410,6 +431,9 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('slug-availability', SlugAvailabilityController::class);
         Route::get('auth/me', [RegistrationController::class, 'me']);
         Route::post('auth/logout', [RegistrationController::class, 'logoutSeeker']);
+
+        Route::get('agent-profiles', [SuperAdminAgentProfileController::class, 'index'])->middleware('permission:user.view');
+        Route::post('agent-profiles/{agentProfile}/review', [SuperAdminAgentProfileController::class, 'review'])->middleware('permission:user.update');
 
         Route::get('dynamic-id-settings', [SuperAdminDynamicIdSettingController::class, 'index'])->middleware('permission:dynamic_id.view');
         Route::post('dynamic-id-settings', [SuperAdminDynamicIdSettingController::class, 'store'])->middleware('permission:dynamic_id.manage');

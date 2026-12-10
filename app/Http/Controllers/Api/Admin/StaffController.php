@@ -14,6 +14,7 @@ use App\Services\Webhooks\WebhookDispatcherService;
 use App\Support\Business\BusinessModuleResolver;
 use App\Support\Query\ApiQueryBuilder;
 use App\Support\Business\PlanCapabilityResolver;
+use App\Rules\AustralianMobile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -134,7 +135,7 @@ class StaffController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/', 'unique:users,mobile_number'],
+            'mobile_number' => ['nullable', 'string', 'max:30', new AustralianMobile, 'unique:users,mobile_number'],
             'display_name' => ['nullable', 'string', 'max:120'],
             'password' => ['required', Password::min(8)->mixedCase()->numbers()->symbols()],
             'permissions' => ['nullable', 'array'],
@@ -234,7 +235,7 @@ class StaffController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', 'max:150', 'unique:users,email,' . $user->id],
-            'mobile_number' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/', 'unique:users,mobile_number,' . $user->id],
+            'mobile_number' => ['nullable', 'string', 'max:30', new AustralianMobile, 'unique:users,mobile_number,' . $user->id],
             'display_name' => ['nullable', 'string', 'max:120'],
             'password' => ['nullable', Password::min(8)->mixedCase()->numbers()->symbols()],
             'permissions' => ['nullable', 'array'],

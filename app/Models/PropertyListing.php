@@ -175,6 +175,11 @@ class PropertyListing extends Model
         return $this->hasMany(Inquiry::class, 'property_listing_id');
     }
 
+    public function agentProfiles(): BelongsToMany
+    {
+        return $this->belongsToMany(AgentProfile::class, 'property_agent_profiles', 'property_listing_id', 'agent_profile_id')->withPivot('role')->withTimestamps();
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class, 'property_listing_id');

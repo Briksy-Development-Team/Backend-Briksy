@@ -4,6 +4,9 @@ namespace App\Http\Requests\Api\SuperAdmin;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use App\Rules\AustralianMobile;
+use App\Rules\AustralianPostcode;
+use App\Rules\AustralianState;
 
 class OrganizationStoreRequest extends FormRequest
 {
@@ -26,10 +29,10 @@ class OrganizationStoreRequest extends FormRequest
             'type_id' => ['required', 'uuid', 'exists:organization_types,id'],
             'plan_id' => ['nullable', 'uuid', 'exists:subscription_plans,id'],
             'contact_email' => ['nullable', 'email', 'max:150'],
-            'contact_phone' => ['nullable', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
+            'contact_phone' => ['nullable', 'string', 'max:30', new AustralianMobile],
             'address' => ['nullable', 'string'],
-            'state' => ['nullable', 'string', 'max:50'],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'state' => ['nullable', new AustralianState],
+            'postcode' => ['nullable', new AustralianPostcode],
             'ranking_priority' => ['nullable', 'integer', 'min:1'],
             'avg_org_rating' => ['nullable', 'numeric', 'min:0', 'max:5'],
             'stripe_customer_id' => ['nullable', 'string', 'max:120'],

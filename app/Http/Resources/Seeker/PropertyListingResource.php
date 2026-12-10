@@ -136,6 +136,18 @@ class PropertyListingResource extends JsonResource
                         && app(\App\Support\Business\PlanCapabilityResolver::class)->organizationFeatureEnabled($this->organization, 'verified_badge'),
                 ];
             }),
+            'agents' => $this->whenLoaded('agentProfiles', fn (): array => $this->agentProfiles
+                ->filter(fn ($agent): bool => $agent->status === 'published' && $agent->is_visible)
+                ->map(fn ($agent): array => [
+                    'id' => $agent->id,
+                    'slug' => $agent->slug,
+                    'name' => $agent->display_name ?: $agent->user?->display_name ?: $agent->user?->name,
+                    'designation' => $agent->designation,
+                    'phone' => $agent->professional_phone,
+                    'email' => $agent->professional_email,
+                    'photo_url' => $agent->media?->firstWhere('media_type', 'agent_photo') ? url('/api/media/'.$agent->media->firstWhere('media_type', 'agent_photo')->id) : null,
+                    'organization' => $agent->organization ? ['id' => $agent->organization->id, 'name' => $agent->organization->name, 'slug' => $agent->organization->slug] : null,
+                ])->values()->all()),
             'creator' => $this->whenLoaded('creator', function (): ?array {
                 return $this->creator ? [
                     'id' => $this->creator->id,

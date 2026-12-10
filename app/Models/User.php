@@ -111,6 +111,11 @@ class User extends Authenticatable
         return $this->belongsTo(Organization::class, 'organization_id');
     }
 
+    public function agentProfiles(): HasMany
+    {
+        return $this->hasMany(AgentProfile::class);
+    }
+
     public function hasActiveSubscriptionAccess(): bool
     {
         if ($this->isSuperAdmin() || $this->isGlobalStaff()) {

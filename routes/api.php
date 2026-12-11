@@ -257,8 +257,8 @@ Route::prefix('admin')->group(function (): void {
         Route::post('agent-profiles/{agentProfile}/submit', [AdminAgentProfileController::class, 'submit'])->middleware('permission:settings.update');
         Route::post('agent-profiles/{agentProfile}/review', [AdminAgentProfileController::class, 'review'])->middleware('permission:user.update');
         Route::get('agent-profiles/{agentProfile}/events', [AdminAgentProfileController::class, 'events'])->middleware('permission:user.view');
-        Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware('permission:settings.update');
-        Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware('permission:settings.update');
+        Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware('permission:user.update|settings.update');
+        Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware('permission:user.update|settings.update');
         Route::prefix('webhooks')->group(function (): void {
             Route::get('/', [AdminWebhookController::class, 'index'])->middleware('permission:webhook.view');
             Route::get('stats', [AdminWebhookController::class, 'stats'])->middleware('permission:webhook.view');

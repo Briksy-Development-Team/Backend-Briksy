@@ -10,7 +10,8 @@ class AgentProfileResource extends JsonResource
     public function toArray(Request $request): array
     {
         $public = $this->status === 'published' && $this->is_visible;
-        $adminRequest = $request->is('admin/*') || $request->is('api/admin/*');
+        $adminRequest = $request->is('admin/*') || $request->is('api/admin/*')
+            || $request->is('super-admin/*') || $request->is('api/super-admin/*');
         return [
             'id' => $this->id,
             'slug' => $this->slug,
@@ -19,11 +20,12 @@ class AgentProfileResource extends JsonResource
             'designation' => $this->designation,
             'tagline' => $this->tagline,
             'short_introduction' => $this->short_introduction,
-            'biography' => $this->when(!$public || $request->routeIs('seeker.agent.*'), $this->biography),
+            'biography' => $this->when($adminRequest || !$public || $request->routeIs('seeker.agent.*'), $this->biography),
             'years_experience' => $this->years_experience,
             'experience_years' => $this->experience_total_months !== null ? intdiv((int) $this->experience_total_months, 12) : $this->years_experience,
             'experience_months' => $this->experience_total_months !== null ? ((int) $this->experience_total_months % 12) : null,
             'experience_total_months' => $this->experience_total_months,
+            'licence_number' => $this->licence_number,
             'licence_state' => $this->licence_state,
             'qualifications' => $this->qualifications ?? [],
             'specialisations' => $this->specialisations ?? [],

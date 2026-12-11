@@ -38,7 +38,7 @@ class OrganizationController extends Controller
         $query = Organization::query()
             ->whereKey($organizationId)
             ->with(['organizationType', 'marketingReels'])
-            ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', ['admin', 'admin_staff']))]);
+            ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         ApiQueryBuilder::applySearch( 
             $query, 
@@ -101,7 +101,7 @@ class OrganizationController extends Controller
 
         $organization = Organization::query()
             ->with(['organizationType', 'marketingReels'])
-            ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', ['admin', 'admin_staff']))])
+            ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))])
             ->findOrFail($organizationId);
 
         return $this->success(
@@ -117,7 +117,7 @@ class OrganizationController extends Controller
         abort_unless($organizationId && $organization->id === $organizationId, 403);
 
         $organization->loadMissing(['organizationType', 'marketingReels']);
-        $organization->loadCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', ['admin', 'admin_staff']))]);
+        $organization->loadCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         return $this->success( 
             new AdminOrganizationResource($organization), 

@@ -188,6 +188,8 @@ class StaffController extends Controller
 
     public function destroy(User $staff): JsonResponse
     {
+        abort_if($staff->is(request()->user()), 422, 'You cannot delete the account you are currently using.');
+        abort_if($staff->hasRole('super_admin'), 422, 'Super Admin accounts cannot be deleted here. Please contact Briksy Support to close the account.');
         if (!$staff->hasRole('super_admin_employee')) {
             return response()->json([
                 'success' => false,
@@ -206,6 +208,24 @@ class StaffController extends Controller
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['required', 'uuid'],
         ]);
+        if (in_array($request->user()?->id, $validated['ids'], true)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CURRENT_USER_CANNOT_BE_DELETED',
+                'message' => 'You cannot delete the account you are currently using.',
+            ], 422);
+        }
+        $protectedAdminSelected = User::query()
+            ->whereIn('id', $validated['ids'])
+            ->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'super_admin'))
+            ->exists();
+        if ($protectedAdminSelected) {
+            return response()->json([
+                'success' => false,
+                'code' => 'SUPER_ADMIN_ACCOUNT_CANNOT_BE_DELETED',
+                'message' => 'Super Admin accounts cannot be deleted here. Please contact Briksy Support to close the account.',
+            ], 422);
+        }
         $staffMembers = User::query()
             ->whereIn('id', $validated['ids'])
             ->whereHas('roles', fn ($role) => $role->where('name', 'super_admin_employee'))

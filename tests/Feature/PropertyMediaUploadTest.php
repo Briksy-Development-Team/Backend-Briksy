@@ -32,7 +32,7 @@ class PropertyMediaUploadTest extends TestCase
         ]));
 
         $response->assertCreated();
-        $property = PropertyListing::query()->where('title', 'Multiple Video Property')->firstOrFail();
+        $property = PropertyListing::query()->where('title', '1 Test Street, Sydney, NSW 2000')->firstOrFail();
         $this->assertSame(2, $property->media()->where('media_type', 'video')->count());
     }
 
@@ -218,7 +218,7 @@ class PropertyMediaUploadTest extends TestCase
         ]);
         $createResponse = $this->post('/api/admin/properties', $payload);
         $createResponse->assertCreated();
-        $property = PropertyListing::query()->where('title', 'Independent Media Limits')->firstOrFail();
+        $property = PropertyListing::query()->where('title', '1 Test Street, Sydney, NSW 2000')->firstOrFail();
 
         $this->post('/api/admin/properties/'.$property->generated_id, [
             '_method' => 'PUT',

@@ -14,6 +14,7 @@ use App\Models\Media;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\NotificationService;
 use App\Support\Properties\PropertyWorkflow;
+use App\Support\Properties\PropertyAddressFormatter;
 use Illuminate\Database\Eloquent\Builder;
 use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Http\JsonResponse;
@@ -123,7 +124,7 @@ class PropertyController extends Controller
             'creator_id' => $request->user()?->id,
             'generated_id' => $this->idGenerator->generate('properties'),
             'property_type_id' => $validated['property_type_id'] ?? null,
-            'title' => $validated['title'],
+            'title' => PropertyAddressFormatter::format($validated, $validated['title'] ?? null),
             'description' => $validated['description'] ?? null,
             'address' => $validated['address'] ?? $validated['address_line_1'] ?? null,
             'address_line_1' => $validated['address_line_1'] ?? $validated['address'] ?? null,
@@ -209,6 +210,11 @@ class PropertyController extends Controller
             $validated['price_min'] = null;
             $validated['price_max'] = null;
         }
+
+        $validated['title'] = PropertyAddressFormatter::format(
+            array_merge($propertyListing->toArray(), $validated),
+            $propertyListing->title,
+        );
 
         $propertyListing->fill($validated)->save();
         if ($features !== null) {

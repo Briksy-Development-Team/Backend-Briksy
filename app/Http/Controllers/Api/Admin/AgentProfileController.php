@@ -158,8 +158,10 @@ class AgentProfileController extends Controller
     public function own(Request $request): JsonResponse
     {
         $profile = AgentProfile::query()->where('organization_id', $request->user()->organization_id)->where('user_id', $request->user()->id)->first();
-        abort_unless($profile, 404, 'No professional agent profile exists for this account.');
-        return $this->success(new AgentProfileResource($profile->load(['user', 'agentType', 'organization'])));
+        // A profile is optional for eligible organisation users. Return an
+        // empty successful response so the portal can render its normal
+        // "create profile" state without producing a noisy 404.
+        return $this->success($profile ? new AgentProfileResource($profile->load(['user', 'agentType', 'organization'])) : null);
     }
 
     public function updateOwn(AgentProfileRequest $request): JsonResponse

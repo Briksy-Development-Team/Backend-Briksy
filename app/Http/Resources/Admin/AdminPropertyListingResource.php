@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Http\Resources\MarketingReelResource;
+use App\Support\Properties\PropertyTypeApplicability;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -39,6 +40,7 @@ class AdminPropertyListingResource extends JsonResource
 
     public function toArray(Request $request): array
     {
+        $measurements = PropertyTypeApplicability::measurements($this->propertyType);
         return [
             'id' => $this->id,
             'generated_id' => $this->generated_id,
@@ -61,15 +63,15 @@ class AdminPropertyListingResource extends JsonResource
             'pricing_type' => $this->pricing_type ?: 'fixed',
             'price_min' => $this->price_min !== null ? (float) $this->price_min : null,
             'price_max' => $this->price_max !== null ? (float) $this->price_max : null,
-            'land_area_sqm' => $this->land_area_sqm !== null ? (float) $this->land_area_sqm : null,
+            'land_area_sqm' => in_array('land_area_sqm', $measurements, true) && $this->land_area_sqm !== null ? (float) $this->land_area_sqm : null,
             'land_area_unit' => $this->land_area_unit ?: 'sqm',
-            'floor_area_sqm' => $this->floor_area_sqm !== null ? (float) $this->floor_area_sqm : null,
+            'floor_area_sqm' => in_array('floor_area_sqm', $measurements, true) && $this->floor_area_sqm !== null ? (float) $this->floor_area_sqm : null,
             'floor_area_unit' => $this->floor_area_unit ?: 'sqm',
-            'carpet_area' => $this->carpet_area !== null ? (float) $this->carpet_area : null,
+            'carpet_area' => in_array('carpet_area', $measurements, true) && $this->carpet_area !== null ? (float) $this->carpet_area : null,
             'carpet_area_unit' => $this->carpet_area_unit ?: 'sqm',
-            'bedroom_option' => $this->bedroom_option,
-            'bathroom_option' => $this->bathroom_option,
-            'car_space_option' => $this->car_space_option,
+            'bedroom_option' => in_array('bedroom_option', $measurements, true) ? $this->bedroom_option : null,
+            'bathroom_option' => in_array('bathroom_option', $measurements, true) ? $this->bathroom_option : null,
+            'car_space_option' => in_array('car_space_option', $measurements, true) ? $this->car_space_option : null,
             'description' => $this->description,
             'address' => $this->address,
             'address_line_1' => $this->address_line_1,

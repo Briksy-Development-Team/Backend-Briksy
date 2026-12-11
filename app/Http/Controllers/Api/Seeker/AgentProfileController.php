@@ -16,6 +16,9 @@ class AgentProfileController extends Controller
         $query = AgentProfile::query()->publiclyVisible()->with(['organization', 'agentType'])->withCount('properties');
         ApiQueryBuilder::applySearch($query, $request->string('search')->toString(), ['display_name', 'designation', 'tagline']);
         if ($request->filled('organization_id')) $query->where('organization_id', $request->string('organization_id')->toString());
+        if ($request->filled('agent_type')) {
+            $query->whereHas('agentType', fn ($typeQuery) => $typeQuery->where('slug', $request->string('agent_type')->toString()));
+        }
         if ($request->filled('specialisation')) $query->whereJsonContains('specialisations', $request->string('specialisation')->toString());
         $profiles = $query->orderBy('display_name')->paginate(ApiQueryBuilder::normalizePerPage($request->integer('per_page'), 20, 100));
         return $this->paginated(AgentProfileResource::collection($profiles), $profiles, 'Public agent profiles retrieved successfully.');

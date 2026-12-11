@@ -48,7 +48,7 @@ class StaffController extends Controller
             ->with('roles')
             ->where('organization_id', $organizationId)
             ->whereHas('roles', static function ($roleQuery): void {
-                $roleQuery->whereIn('roles.name', ['admin', 'admin_staff']);
+                $roleQuery->where('roles.name', 'admin_staff');
             });
 
         ApiQueryBuilder::applySearch($query, $request->string('search')->toString(), ['name', 'email']);
@@ -56,7 +56,7 @@ class StaffController extends Controller
         $roles = collect(explode(',', (string) ($filters['roles'] ?? '')))
             ->map(fn (string $role): string => trim($role))
             ->filter()
-            ->intersect(['admin', 'admin_staff'])
+            ->intersect(['admin_staff'])
             ->values()
             ->all();
         if ($roles !== []) {
@@ -112,7 +112,7 @@ class StaffController extends Controller
     public function show(Request $request, User $user): JsonResponse
     {
         abort_unless($this->isInAdminOrganization($request, $user), 403);
-        abort_unless($user->hasAnyRole(['admin', 'admin_staff']), 404);
+        abort_unless($user->hasRole('admin_staff'), 404);
 
         return $this->success(
             new AdminStaffResource($user->loadMissing('roles')),
@@ -152,7 +152,7 @@ class StaffController extends Controller
             $staffLimit = $entitlements['limits']['staff_members'] ?? 0;
             $staffCount = User::query()
                 ->where('organization_id', $organizationId)
-                ->whereHas('roles', static fn ($roleQuery) => $roleQuery->whereIn('roles.name', ['admin', 'admin_staff']))
+                ->whereHas('roles', static fn ($roleQuery) => $roleQuery->where('roles.name', 'admin_staff'))
                 ->count();
             if ($staffLimit !== null && $staffCount >= (int) $staffLimit) {
                 throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_STAFF_LIMIT_REACHED', 'message' => sprintf('Your %s plan allows up to %d staff members. Upgrade your plan to add more staff.', $entitlements['plan']['name'] ?? 'current', $staffLimit)], 422));
@@ -228,7 +228,7 @@ class StaffController extends Controller
     public function update(Request $request, User $user): JsonResponse
     {
         abort_unless($this->isInAdminOrganization($request, $user), 403);
-        abort_unless($user->hasAnyRole(['admin', 'admin_staff']), 404);
+        abort_unless($user->hasRole('admin_staff'), 404);
 
         $organizationId = $request->user()?->organization_id;
 
@@ -298,8 +298,10 @@ class StaffController extends Controller
 
     public function destroy(Request $request, User $user): JsonResponse
     {
+        abort_if($user->is($request->user()), 422, 'You cannot delete the account you are currently using.');
+        abort_if($user->hasRole('admin'), 422, 'Admin accounts cannot be deleted here. Please contact Briksy Support to close the account.');
         abort_unless($this->isInAdminOrganization($request, $user), 403);
-        abort_unless($user->hasAnyRole(['admin', 'admin_staff']), 404);
+        abort_unless($user->hasRole('admin_staff'), 404);
 
         $user->delete();
 
@@ -326,10 +328,28 @@ class StaffController extends Controller
             'ids.*' => ['required', 'uuid'],
         ]);
         $organizationId = $request->user()?->organization_id;
+        if (in_array($request->user()?->id, $validated['ids'], true)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CURRENT_USER_CANNOT_BE_DELETED',
+                'message' => 'You cannot delete the account you are currently using.',
+            ], 422);
+        }
+        $protectedAdminSelected = User::query()
+            ->whereIn('id', $validated['ids'])
+            ->whereHas('roles', static fn ($roleQuery) => $roleQuery->where('roles.name', 'admin'))
+            ->exists();
+        if ($protectedAdminSelected) {
+            return response()->json([
+                'success' => false,
+                'code' => 'ADMIN_ACCOUNT_CANNOT_BE_DELETED',
+                'message' => 'Admin accounts cannot be deleted here. Please contact Briksy Support to close the account.',
+            ], 422);
+        }
         $staffMembers = User::query()
             ->whereIn('id', $validated['ids'])
             ->where('organization_id', $organizationId)
-            ->whereHas('roles', static fn ($roleQuery) => $roleQuery->whereIn('roles.name', ['admin', 'admin_staff']))
+            ->whereHas('roles', static fn ($roleQuery) => $roleQuery->where('roles.name', 'admin_staff'))
             ->get();
 
         foreach ($staffMembers as $staff) {

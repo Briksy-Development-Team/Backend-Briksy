@@ -245,20 +245,20 @@ Route::prefix('admin')->group(function (): void {
 
         Route::get('settings', [AdminSettingController::class, 'index'])->middleware('permission:settings.view');
         Route::patch('settings', [AdminSettingController::class, 'update'])->middleware('permission:settings.update');
-        Route::get('agent-profiles', [AdminAgentProfileController::class, 'index'])->middleware('permission:user.view');
-        Route::post('agent-profiles', [AdminAgentProfileController::class, 'store'])->middleware('permission:user.create');
-        Route::get('agent-profiles/me', [AdminAgentProfileController::class, 'own'])->middleware('permission:settings.view');
-        Route::patch('agent-profiles/me', [AdminAgentProfileController::class, 'updateOwn'])->middleware('permission:settings.update');
-        Route::get('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'show'])->middleware('permission:user.view');
-        Route::patch('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'update'])->middleware('permission:user.update');
-        Route::get('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'properties'])->middleware('permission:user.view');
-        Route::put('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'assignProperties'])->middleware('permission:user.update');
-        Route::get('agent-profiles/{agentProfile}/analytics', [AgentAnalyticsController::class, 'admin'])->middleware('permission:user.view');
-        Route::post('agent-profiles/{agentProfile}/submit', [AdminAgentProfileController::class, 'submit'])->middleware('permission:settings.update');
-        Route::post('agent-profiles/{agentProfile}/review', [AdminAgentProfileController::class, 'review'])->middleware('permission:user.update');
-        Route::get('agent-profiles/{agentProfile}/events', [AdminAgentProfileController::class, 'events'])->middleware('permission:user.view');
-        Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware('permission:user.update|settings.update');
-        Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware('permission:user.update|settings.update');
+        Route::get('agent-profiles', [AdminAgentProfileController::class, 'index'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
+        Route::post('agent-profiles', [AdminAgentProfileController::class, 'store'])->middleware(['module:property_management|builder_management', 'permission:user.create']);
+        Route::get('agent-profiles/me', [AdminAgentProfileController::class, 'own'])->middleware(['module:property_management|builder_management', 'permission:settings.view']);
+        Route::patch('agent-profiles/me', [AdminAgentProfileController::class, 'updateOwn'])->middleware(['module:property_management|builder_management', 'permission:settings.update']);
+        Route::get('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
+        Route::patch('agent-profiles/{agentProfile}', [AdminAgentProfileController::class, 'update'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
+        Route::get('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'properties'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
+        Route::put('agent-profiles/{agentProfile}/properties', [AdminAgentProfileController::class, 'assignProperties'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
+        Route::get('agent-profiles/{agentProfile}/analytics', [AgentAnalyticsController::class, 'admin'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
+        Route::post('agent-profiles/{agentProfile}/submit', [AdminAgentProfileController::class, 'submit'])->middleware(['module:property_management|builder_management', 'permission:settings.update']);
+        Route::post('agent-profiles/{agentProfile}/review', [AdminAgentProfileController::class, 'review'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
+        Route::get('agent-profiles/{agentProfile}/events', [AdminAgentProfileController::class, 'events'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
+        Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware(['module:property_management|builder_management', 'permission:user.update|settings.update']);
+        Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware(['module:property_management|builder_management', 'permission:user.update|settings.update']);
         Route::prefix('webhooks')->group(function (): void {
             Route::get('/', [AdminWebhookController::class, 'index'])->middleware('permission:webhook.view');
             Route::get('stats', [AdminWebhookController::class, 'stats'])->middleware('permission:webhook.view');

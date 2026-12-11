@@ -24,7 +24,7 @@ class StaffIndexRequest extends ApiIndexRequest
     protected function filterRules(): array
     {
         return [
-            'filter.roles' => ['nullable', 'string', 'max:100'],
+            'filter.roles' => ['nullable', 'in:admin_staff'],
             'filter.created_at' => ['nullable', 'string', 'max:50'],
         ];
     }

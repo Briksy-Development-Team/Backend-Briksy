@@ -10,6 +10,7 @@ use App\Services\PublicMediaEntitlementService;
 use App\Services\NotificationService;
 use App\Support\Business\PlanCapabilityResolver;
 use App\Support\Properties\PropertyWorkflow;
+use App\Rules\AustralianState;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 
@@ -123,7 +124,7 @@ class BuilderProjectController extends Controller
             'features' => ['nullable', 'array', 'max:30'],
             'features.*' => ['required', 'string', 'max:80'],
             'location' => ['nullable', 'string', 'max:150'],
-            'state' => ['nullable', 'string', 'max:50'],
+            'state' => ['nullable', new AustralianState],
             'postcode' => ['nullable', 'string', 'max:10'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
@@ -136,7 +137,11 @@ class BuilderProjectController extends Controller
             $rules['status'] = ['nullable', 'string', 'max:30'];
         }
 
-        return $request->validate($rules);
+        $data = $request->validate($rules);
+        if (array_key_exists('state', $data)) {
+            $data['state'] = AustralianState::normalize($data['state']);
+        }
+        return $data;
     }
 
     private function assertMediaEntitlements(Request $request, ?BuilderProject $project = null): void

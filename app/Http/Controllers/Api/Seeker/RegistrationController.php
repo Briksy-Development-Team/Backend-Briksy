@@ -486,7 +486,7 @@ class RegistrationController extends Controller
                 }
                 $staffLimit = $entitlements['limits']['staff_members'] ?? 0;
                 $staffCount = User::query()->where('organization_id', $organizationId)
-                    ->whereHas('roles', static fn ($roleQuery) => $roleQuery->whereIn('roles.name', ['admin', 'admin_staff']))->count();
+                    ->whereHas('roles', static fn ($roleQuery) => $roleQuery->where('roles.name', 'admin_staff'))->count();
                 if ($staffLimit !== null && $staffCount >= (int) $staffLimit) {
                     throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_STAFF_LIMIT_REACHED', 'message' => sprintf('Your %s plan allows up to %d staff members. Upgrade your plan to add more staff.', $entitlements['plan']['name'] ?? 'current', $staffLimit)], 422));
                 }

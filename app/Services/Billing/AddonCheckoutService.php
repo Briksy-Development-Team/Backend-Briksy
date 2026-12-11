@@ -27,10 +27,6 @@ class AddonCheckoutService
         $subscription = $organization->currentSubscription;
         abort_unless($subscription?->status === 'active' && $subscription->stripe_subscription_id, 422, 'An active Stripe subscription is required before purchasing add-ons.');
 
-        if (SubscriptionAddon::query()->where('stripe_checkout_session_id', $session->id)->exists()) {
-            return;
-        }
-
         $selections = json_decode((string) ($session->metadata['addons'] ?? '[]'), true);
         $selections = collect(is_array($selections) ? $selections : [])->map(fn (array $item): array => [
             'addon_id' => $item['addon_id'],
@@ -53,6 +49,11 @@ class AddonCheckoutService
         }
 
         DB::transaction(function () use ($session, $subscription, $stripe, $selections, $addons): void {
+            $subscription = $subscription->newQuery()->whereKey($subscription->id)->lockForUpdate()->firstOrFail();
+            if (SubscriptionAddon::query()->where('stripe_checkout_session_id', $session->id)->exists()) {
+                return;
+            }
+
             foreach ($selections as $selection) {
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];

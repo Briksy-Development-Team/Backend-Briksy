@@ -14,7 +14,7 @@ class AgentProfileController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = AgentProfile::query()->with(['user', 'organization', 'agentType'])->withCount('properties')->latest();
+        $query = AgentProfile::query()->with(['user', 'organization', 'agentType', 'media'])->withCount('properties')->latest();
         if ($request->filled('status')) $query->where('status', $request->string('status')->toString());
         if ($request->filled('organization_id')) $query->where('organization_id', $request->string('organization_id')->toString());
         if ($request->filled('agent_type_id')) $query->where('agent_type_id', $request->string('agent_type_id')->toString());

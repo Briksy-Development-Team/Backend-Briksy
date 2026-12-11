@@ -122,6 +122,37 @@ class BillingController extends Controller
             return response()->json(['success' => false, 'message' => 'One or more selected add-ons are unavailable.'], 422);
         }
 
+        $pricedSelections = $selected->map(fn (array $item): array => [
+            ...$item,
+            'amount' => $this->standaloneAddonAmount($addons->get($item['addon_id']), $item['duration_months']),
+        ]);
+        if ($pricedSelections->contains(fn (array $item): bool => $item['amount'] === null)) {
+            return response()->json(['success' => false, 'message' => 'One or more selected add-ons do not have a configured price.'], 422);
+        }
+        if ($pricedSelections->every(fn (array $item): bool => $item['amount'] !== null && (float) $item['amount'] === 0.0)) {
+            DB::transaction(function () use ($organization, $subscription, $pricedSelections, $addons): void {
+                $lockedSubscription = Subscription::query()->whereKey($subscription->id)->lockForUpdate()->firstOrFail();
+                foreach ($pricedSelections as $selection) {
+                    $addon = $addons->get($selection['addon_id']);
+                    $alreadyActive = $lockedSubscription->addons()->where('addon_id', $addon->id)->get()
+                        ->contains(fn (SubscriptionAddon $item): bool => $item->isCurrentlyActive());
+                    if ($alreadyActive) {
+                        continue;
+                    }
+                    $lockedSubscription->addons()->create([
+                        'addon_id' => $addon->id,
+                        'quantity' => $selection['quantity'],
+                        'amount' => 0,
+                        'billing_cycle' => 'one_time',
+                        'duration_months' => $selection['duration_months'],
+                        'ends_at' => now()->addMonths($selection['duration_months']),
+                    ]);
+                }
+            });
+
+            return $this->success(['checkout_url' => null, 'checkout_session_id' => null], 'Free add-ons activated successfully.');
+        }
+
         $stripeKey = config('services.stripe.secret');
         if (!$stripeKey || !class_exists(StripeClient::class)) {
             return response()->json(['success' => false, 'message' => 'Stripe is not configured.'], 422);
@@ -137,9 +168,9 @@ class BillingController extends Controller
             $organization->update(['stripe_customer_id' => $customerId]);
         }
 
-        $lineItems = $selected->map(function (array $item) use ($addons): array {
+        $lineItems = $pricedSelections->filter(fn (array $item): bool => (float) ($item['amount'] ?? 0) > 0)->map(function (array $item) use ($addons): array {
             $addon = $addons[$item['addon_id']];
-            $amount = $this->standaloneAddonAmount($addon, $item['duration_months']);
+            $amount = $item['amount'];
             abort_unless($amount !== null && (float) $amount > 0, 422, "Add-on {$addon->name} does not have a purchasable price.");
             return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $amount * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
         })->values()->all();

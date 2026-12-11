@@ -15,6 +15,7 @@ use App\Services\NotificationService;
 use App\Services\PublicMediaEntitlementService;
 use App\Services\PropertyFeatureSyncService;
 use App\Support\Properties\PropertyWorkflow;
+use App\Support\Properties\PropertyAddressFormatter;
 use App\Support\Business\BusinessModuleResolver;
 use App\Support\Business\PlanCapabilityResolver;
 use App\Support\Query\ApiQueryBuilder;
@@ -153,7 +154,7 @@ class PropertyController extends Controller
             'address_line_2' => $request->input('address_line_2'),
             'latitude' => $request->input('latitude'),
             'longitude' => $request->input('longitude'),
-            'title' => $request->input('title'),
+            'title' => PropertyAddressFormatter::format($request->all(), $request->input('title')),
             'description' => $request->input('description'),
             'address' => $request->input('address'),
             'full_address' => $request->input('full_address') ?? $request->input('address'),
@@ -257,6 +258,10 @@ class PropertyController extends Controller
         if (array_key_exists('formatted_address', $validated) && !array_key_exists('full_address', $validated)) {
             $validated['full_address'] = $validated['formatted_address'];
         }
+        $validated['title'] = PropertyAddressFormatter::format(
+            array_merge($propertyListing->toArray(), $validated),
+            $propertyListing->title,
+        );
         if (array_key_exists('country', $validated) && blank($validated['country'])) {
             $validated['country'] = 'Australia';
         }

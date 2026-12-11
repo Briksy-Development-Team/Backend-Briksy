@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api\Admin;
 
 use App\Support\Properties\PropertyListingRules;
 use Illuminate\Foundation\Http\FormRequest;
+use App\Rules\AustralianState;
 
 class PropertyListingStoreRequest extends FormRequest
 {
@@ -15,6 +16,13 @@ class PropertyListingStoreRequest extends FormRequest
     public function rules(): array
     {
         return PropertyListingRules::store();
+    }
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('state')) {
+            $this->merge(['state' => AustralianState::normalize($this->input('state'))]);
+        }
     }
 
     protected function passedValidation(): void

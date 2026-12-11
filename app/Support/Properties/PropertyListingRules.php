@@ -5,13 +5,15 @@ namespace App\Support\Properties;
 use Illuminate\Validation\Rule;
 use App\Models\PropertyType;
 use App\Support\Properties\CommercialTransactionStatus;
+use App\Support\Properties\PropertyTypeApplicability;
+use App\Rules\AustralianState;
 
 final class PropertyListingRules
 {
     public static function store(): array
     {
         return [
-            'title' => ['required', 'string', 'max:200'],
+            'title' => ['nullable', 'string', 'max:200'],
             'description' => ['nullable', 'string'],
             // Nullable keeps legacy/imported residential rows compatible;
             // the Add Property UI requires an explicit category/type.
@@ -44,7 +46,7 @@ final class PropertyListingRules
             'bathroom_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'car_space_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'suburb' => ['nullable', 'string', 'max:100'],
-            'state' => ['nullable', 'string', 'max:50'],
+            'state' => ['nullable', new AustralianState],
             'postcode' => ['nullable', 'string', 'max:10'],
             'country' => ['nullable', 'string', 'max:100'],
             'latitude' => ['nullable', 'numeric'],
@@ -67,7 +69,7 @@ final class PropertyListingRules
     public static function update(): array
     {
         return [
-            'title' => ['sometimes', 'string', 'max:200'],
+            'title' => ['sometimes', 'nullable', 'string', 'max:200'],
             'description' => ['nullable', 'string'],
             'property_type_id' => ['sometimes', 'nullable', 'uuid', 'exists:property_types,id'],
             'address_line_1' => ['sometimes', 'nullable', 'string', 'max:500'],
@@ -98,7 +100,7 @@ final class PropertyListingRules
             'bathroom_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'car_space_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'suburb' => ['nullable', 'string', 'max:100'],
-            'state' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'state' => ['sometimes', 'nullable', new AustralianState],
             'postcode' => ['nullable', 'string', 'max:10'],
             'country' => ['sometimes', 'nullable', 'string', 'max:100'],
             'latitude' => ['nullable', 'numeric'],
@@ -120,16 +122,24 @@ final class PropertyListingRules
 
     public static function categoryErrors(array $data): array
     {
-        $category = ! empty($data['property_type_id'])
-            ? PropertyType::query()->whereKey($data['property_type_id'])->value('category')
+        $propertyType = ! empty($data['property_type_id'])
+            ? PropertyType::query()->find($data['property_type_id'])
             : null;
+        $category = $propertyType?->category;
         $transactionStatus = $data['transaction_status'] ?? null;
+        $errors = [];
 
-        if ($category === 'commercial' && blank($transactionStatus)) {
-            return ['transaction_status' => ['A commercial transaction status is required.']];
+        foreach (['bedroom_option', 'bathroom_option', 'car_space_option', 'land_area_sqm', 'floor_area_sqm', 'carpet_area'] as $field) {
+            if (array_key_exists($field, $data) && filled($data[$field]) && ! in_array($field, PropertyTypeApplicability::measurements($propertyType), true)) {
+                $errors[$field] = ['This measurement is not applicable to the selected property type.'];
+            }
         }
 
-        return self::pricingErrors($data);
+        if ($category === 'commercial' && blank($transactionStatus)) {
+            $errors['transaction_status'] = ['A commercial transaction status is required.'];
+        }
+
+        return array_merge($errors, self::pricingErrors($data));
     }
 
     public static function pricingErrors(array $data, ?string $existingType = null): array

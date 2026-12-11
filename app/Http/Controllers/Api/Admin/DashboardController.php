@@ -42,7 +42,9 @@ class DashboardController extends Controller
         $currentSubscription = $organization->currentSubscription?->loadMissing(['plan', 'addons.addon']);
 
         $metrics = [
-            'team_members' => User::query()->where('organization_id', $organization->id)->count(),
+            'team_members' => User::query()->where('organization_id', $organization->id)
+                ->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))
+                ->count(),
             'properties' => $propertyWorkflow ? PropertyListing::query()->where('org_id', $organization->id)->count() : 0,
             'published_properties' => $propertyWorkflow ? PropertyListing::query()->where('org_id', $organization->id)->where('status', PropertyWorkflow::STATUS_PUBLISHED)->where('location_verified', true)->count() : 0,
             'draft_properties' => $propertyWorkflow ? PropertyListing::query()->where('org_id', $organization->id)->where('status', PropertyWorkflow::STATUS_DRAFT)->count() : 0,
@@ -111,6 +113,11 @@ class DashboardController extends Controller
 
             return [
                 'label' => $month['label'],
+                'team_members' => User::query()
+                    ->where('organization_id', $organization->id)
+                    ->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))
+                    ->whereBetween('created_at', [$start, $end])
+                    ->count(),
                 'properties' => $propertyWorkflow ? PropertyListing::query()
                     ->where('org_id', $organization->id)
                     ->whereBetween('created_at', [$start, $end])
@@ -149,6 +156,10 @@ class DashboardController extends Controller
                     ->count(),
                 'orders' => Order::query()
                     ->where('organization_id', $organization->id)
+                    ->whereBetween('created_at', [$start, $end])
+                    ->count(),
+                'referrals' => Organization::query()
+                    ->where('referred_by_organization_id', $organization->id)
                     ->whereBetween('created_at', [$start, $end])
                     ->count(),
                 'revenue' => (float) Order::query()

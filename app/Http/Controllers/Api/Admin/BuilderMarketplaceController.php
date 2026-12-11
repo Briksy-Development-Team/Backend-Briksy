@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\PublicMediaEntitlementService;
 use App\Support\Business\PlanCapabilityResolver;
 use App\Support\Properties\PropertyWorkflow;
+use App\Rules\AustralianState;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -305,7 +306,7 @@ class BuilderMarketplaceController extends Controller
 
     private function displayHomeData(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'home_design_id' => ['nullable', 'uuid'],
             'variant_id' => ['nullable', 'uuid'],
             'name' => ['required', 'string', 'max:150'],
@@ -313,7 +314,7 @@ class BuilderMarketplaceController extends Controller
             'display_village' => ['nullable', 'string', 'max:150'],
             'address' => ['nullable', 'string', 'max:250'],
             'suburb' => ['nullable', 'string', 'max:100'],
-            'state' => ['nullable', 'string', 'max:50'],
+            'state' => ['nullable', new AustralianState],
             'postcode' => ['nullable', 'string', 'max:10'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
@@ -326,6 +327,8 @@ class BuilderMarketplaceController extends Controller
             'description' => ['nullable', 'string', 'max:10000'],
             'images' => ['nullable', 'array', 'max:50'],
         ]);
+        $data['state'] = AustralianState::normalize($data['state'] ?? null);
+        return $data;
     }
 
     private function applyEnquiryFilters($query, Request $request): void
@@ -352,7 +355,7 @@ class BuilderMarketplaceController extends Controller
 
     private function packageData(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'home_design_id' => ['nullable', 'uuid'],
             'variant_id' => ['nullable', 'uuid'],
             'land_property_listing_id' => ['nullable', 'uuid'],
@@ -362,7 +365,7 @@ class BuilderMarketplaceController extends Controller
             'lot_number' => ['nullable', 'string', 'max:80'],
             'address' => ['nullable', 'string', 'max:250'],
             'suburb' => ['nullable', 'string', 'max:100'],
-            'state' => ['nullable', 'string', 'max:50'],
+            'state' => ['nullable', new AustralianState],
             'postcode' => ['nullable', 'string', 'max:10'],
             'land_area_sqm' => ['nullable', 'numeric', 'min:0'],
             'house_area_sqm' => ['nullable', 'numeric', 'min:0'],
@@ -378,6 +381,8 @@ class BuilderMarketplaceController extends Controller
             'description' => ['nullable', 'string', 'max:10000'],
             'images' => ['nullable', 'array', 'max:50'],
         ]);
+        $data['state'] = AustralianState::normalize($data['state'] ?? null);
+        return $data;
     }
 
     private function uploadCatalogueMedia(Request $request, object $catalogue, string $foreignKey, string $directory)

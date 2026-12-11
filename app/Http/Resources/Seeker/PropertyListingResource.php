@@ -4,6 +4,7 @@ namespace App\Http\Resources\Seeker;
 
 use App\Http\Resources\MarketingReelResource;
 use App\Services\PublicMediaEntitlementService;
+use App\Support\Properties\PropertyTypeApplicability;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -59,6 +60,7 @@ class PropertyListingResource extends JsonResource
 
     public function toArray(Request $request): array
     {
+        $measurements = PropertyTypeApplicability::measurements($this->propertyType);
         $media = $this->whenLoaded('media', fn () => $this->media);
         $entitlements = app(PublicMediaEntitlementService::class);
         $images = $media instanceof \Illuminate\Support\Collection ? $media->where('media_type', 'image')->values() : collect();
@@ -103,15 +105,15 @@ class PropertyListingResource extends JsonResource
             'price_min' => $this->price_min !== null ? (float) $this->price_min : null,
             'price_max' => $this->price_max !== null ? (float) $this->price_max : null,
             'property_type' => $this->whenLoaded('propertyType', fn (): ?array => $this->propertyType ? ['name' => $this->propertyType->name, 'slug' => $this->propertyType->slug, 'category' => $this->propertyType->category] : null),
-            'bedroom_option' => $this->bedroom_option,
-            'bathroom_option' => $this->bathroom_option,
-            'floor_area_sqm' => $this->floor_area_sqm !== null ? (float) $this->floor_area_sqm : null,
-            'carpet_area' => $this->carpet_area !== null ? (float) $this->carpet_area : null,
+            'bedroom_option' => in_array('bedroom_option', $measurements, true) ? $this->bedroom_option : null,
+            'bathroom_option' => in_array('bathroom_option', $measurements, true) ? $this->bathroom_option : null,
+            'floor_area_sqm' => in_array('floor_area_sqm', $measurements, true) && $this->floor_area_sqm !== null ? (float) $this->floor_area_sqm : null,
+            'carpet_area' => in_array('carpet_area', $measurements, true) && $this->carpet_area !== null ? (float) $this->carpet_area : null,
             'carpet_area_unit' => $this->carpet_area_unit ?: 'sqm',
-            'land_area_sqm' => $this->land_area_sqm !== null ? (float) $this->land_area_sqm : null,
+            'land_area_sqm' => in_array('land_area_sqm', $measurements, true) && $this->land_area_sqm !== null ? (float) $this->land_area_sqm : null,
             'land_area_unit' => $this->land_area_unit ?: 'sqm',
             'floor_area_unit' => $this->floor_area_unit ?: 'sqm',
-            'car_space_option' => $this->car_space_option,
+            'car_space_option' => in_array('car_space_option', $measurements, true) ? $this->car_space_option : null,
             'features' => $this->whenLoaded('features', fn (): array => $this->features->map(fn ($feature): array => ['id' => $feature->id, 'name' => $feature->name, 'slug' => $feature->slug, 'category' => $feature->group?->name, 'category_slug' => $feature->group?->slug, 'value_type' => $feature->value_type ?: 'boolean', 'quantity' => $feature->pivot?->quantity !== null ? (float) $feature->pivot->quantity : null, 'quantity_is_minimum' => (bool) ($feature->pivot?->quantity_is_minimum ?? false)])->values()->all()),
             'rating' => (float) $this->avg_prop_rating,
             'location_verified' => (bool) $this->location_verified,

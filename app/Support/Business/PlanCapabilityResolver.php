@@ -237,7 +237,8 @@ final class PlanCapabilityResolver
         }
 
         $activeAddons = $subscription?->addons?->loadMissing('addon') ?? collect();
-        foreach ($activeAddons->filter(fn (SubscriptionAddon $subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive()) as $subscriptionAddon) {
+        $activeAddons = $activeAddons->filter(fn (SubscriptionAddon $subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive());
+        foreach ($activeAddons as $subscriptionAddon) {
             $addon = $subscriptionAddon->addon;
             if (!$addon) {
                 continue;
@@ -283,20 +284,8 @@ final class PlanCapabilityResolver
                 'current_period_end' => $subscription->current_period_end?->toISOString(),
             ] : null,
             'limits' => [
-                'property_listings' => $active
-                    ? (($this->featureByKey($user, 'property_listings')['value'] ?? null) !== null
-                        ? (int) $this->featureByKey($user, 'property_listings')['value']
-                        : (int) ($plan?->property_limit ?? 0))
-                        + (int) $activeAddons->filter(fn ($item): bool => $item->addon?->feature_key === 'property_management')
-                            ->sum(fn ($item): int => (int) data_get($item->addon?->limits, 'properties', 0))
-                    : 0,
-                'staff_members' => $active
-                    ? (($this->featureByKey($user, 'staff_members')['value'] ?? null) !== null
-                        ? (int) $this->featureByKey($user, 'staff_members')['value']
-                        : (int) ($plan?->staff_seat_limit ?? 0))
-                        + (int) $activeAddons->filter(fn ($item): bool => $item->addon?->feature_key === 'user_management')
-                            ->sum(fn ($item): int => (int) data_get($item->addon?->limits, 'employees', 0))
-                    : 0,
+                'property_listings' => $active ? (((int) ($this->featureByKey($user, 'property_listings')['value'] ?? $plan?->property_limit ?? 0)) + $this->addonCapacity($activeAddons, 'properties')) : 0,
+                'staff_members' => $active ? (((int) ($this->featureByKey($user, 'staff_members')['value'] ?? $plan?->staff_seat_limit ?? 0)) + $this->addonCapacity($activeAddons, 'employees')) : 0,
                 'active_services' => $features['active_services']['value'],
                 'images' => $features['maximum_images']['value'],
                 'videos' => $features['maximum_videos']['value'],
@@ -314,6 +303,18 @@ final class PlanCapabilityResolver
             'features' => $features,
             'capabilities' => $this->capabilities($user),
         ];
+    }
+
+    /**
+     * Add-on limits are capacity per purchased unit. Quantity is deliberately
+     * applied here so the backend remains authoritative for effective limits.
+     */
+    private function addonCapacity(Collection $activeAddons, string $limitKey): int
+    {
+        return (int) $activeAddons->sum(
+            fn (SubscriptionAddon $subscriptionAddon): int => max(0, (int) $subscriptionAddon->quantity)
+                * max(0, (int) data_get($subscriptionAddon->addon?->limits, $limitKey, 0))
+        );
     }
 
     public function enabledFeatures(User $user): array
@@ -352,7 +353,7 @@ final class PlanCapabilityResolver
         return match ($category) {
             'real-estate' => [
                 'property_management' => $legacyTrial || isset($features['Property Listings']) || $hasAddon('property_management'),
-                'property_map' => $legacyTrial || isset($features['Map and List Views']),
+                'property_map' => $legacyTrial || isset($features['Map and List Views']) || $hasAddon('map-view'),
                 'property_enquiries' => $legacyTrial || isset($features['Buyer Enquiry Forms']),
                 'analytics' => isset($features['Analytics Dashboard']),
             ],

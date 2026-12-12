@@ -108,14 +108,22 @@ class BuilderProjectController extends Controller
     public function archive(Request $request, BuilderProject $builderProject)
     {
         abort_unless($builderProject->organization_id === $request->user()->organization_id, 404);
-        $builderProject->update(['status' => PropertyWorkflow::STATUS_ARCHIVED]);
+        $builderProject->update([
+            'archived_from_status' => $builderProject->status === PropertyWorkflow::STATUS_ARCHIVED
+                ? $builderProject->archived_from_status
+                : $builderProject->status,
+            'status' => PropertyWorkflow::STATUS_ARCHIVED,
+        ]);
         return $this->success([], 'Builder project archived successfully.');
     }
 
     public function restore(Request $request, BuilderProject $builderProject)
     {
         abort_unless($builderProject->organization_id === $request->user()->organization_id, 404);
-        $builderProject->update(['status' => PropertyWorkflow::STATUS_PUBLISHED]);
+        $builderProject->update([
+            'status' => $builderProject->archived_from_status ?: PropertyWorkflow::STATUS_PUBLISHED,
+            'archived_from_status' => null,
+        ]);
         return $this->success([], 'Builder project restored successfully.');
     }
 

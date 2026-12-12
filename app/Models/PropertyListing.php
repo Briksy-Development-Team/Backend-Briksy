@@ -40,6 +40,7 @@ class PropertyListing extends Model
         'formatted_address',
         'place_id',
         'status',
+        'archived_from_status',
         'listing_purpose',
         'transaction_status',
         'is_auction',

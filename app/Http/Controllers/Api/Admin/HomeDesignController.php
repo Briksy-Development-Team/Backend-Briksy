@@ -141,7 +141,11 @@ class HomeDesignController extends Controller
     {
         $this->assertOwner($request, $homeDesign);
         $fromStatus = $homeDesign->status;
-        $homeDesign->update(['status' => 'archived', 'published_at' => null]);
+        $homeDesign->update([
+            'archived_from_status' => $fromStatus === 'archived' ? $homeDesign->archived_from_status : $fromStatus,
+            'status' => 'archived',
+            'published_at' => null,
+        ]);
         $this->recordApprovalEvent($homeDesign, $request->user()->id, 'archived', $fromStatus, $homeDesign->status);
         return $this->success([], 'Home design archived successfully.');
     }
@@ -152,7 +156,14 @@ class HomeDesignController extends Controller
         DB::transaction(function () use ($request, $homeDesign): void {
             $this->assertCatalogueEntitlement($request);
             $fromStatus = $homeDesign->status;
-            $homeDesign->update(['status' => 'draft']);
+            $homeDesign->update([
+                // Builder restores return to the private workflow. Public
+                // visibility still requires the normal submit/approval path.
+                'status' => $homeDesign->archived_from_status && $homeDesign->archived_from_status !== 'published'
+                    ? $homeDesign->archived_from_status
+                    : 'draft',
+                'archived_from_status' => null,
+            ]);
             $this->recordApprovalEvent($homeDesign, $request->user()->id, 'restored', $fromStatus, $homeDesign->status);
         });
         return $this->success([], 'Home design restored as a draft.');

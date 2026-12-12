@@ -41,8 +41,33 @@ class HomeDesignController extends Controller
         return $this->success($homeDesign, 'Home design rejected successfully.');
     }
 
-    public function archive(Request $request, HomeDesign $homeDesign) { $fromStatus = $homeDesign->status; $homeDesign->update(['status' => 'archived', 'published_at' => null]); $this->recordApprovalEvent($homeDesign, $request->user()->id, 'archived', $fromStatus, $homeDesign->status); return $this->success([], 'Home design archived successfully.'); }
-    public function restore(Request $request, HomeDesign $homeDesign) { $fromStatus = $homeDesign->status; $homeDesign->update(['status' => PropertyWorkflow::STATUS_PUBLISHED, 'published_at' => now()]); $this->recordApprovalEvent($homeDesign, $request->user()->id, 'restored', $fromStatus, $homeDesign->status); return $this->success([], 'Home design restored successfully.'); }
+    public function archive(Request $request, HomeDesign $homeDesign)
+    {
+        $fromStatus = $homeDesign->status;
+        $homeDesign->update([
+            'archived_from_status' => $fromStatus === 'archived' ? $homeDesign->archived_from_status : $fromStatus,
+            'status' => 'archived',
+            'published_at' => null,
+        ]);
+        $this->recordApprovalEvent($homeDesign, $request->user()->id, 'archived', $fromStatus, $homeDesign->status);
+        return $this->success([], 'Home design archived successfully.');
+    }
+
+    public function restore(Request $request, HomeDesign $homeDesign)
+    {
+        $fromStatus = $homeDesign->status;
+        // Super Admin restoration must not silently publish or bypass the
+        // builder's approval workflow. The builder can submit it again.
+        $homeDesign->update([
+            'status' => $homeDesign->archived_from_status && $homeDesign->archived_from_status !== PropertyWorkflow::STATUS_PUBLISHED
+                ? $homeDesign->archived_from_status
+                : 'draft',
+            'archived_from_status' => null,
+            'published_at' => null,
+        ]);
+        $this->recordApprovalEvent($homeDesign, $request->user()->id, 'restored', $fromStatus, $homeDesign->status);
+        return $this->success([], 'Home design restored to the private workflow.');
+    }
 
     private function recordApprovalEvent(HomeDesign $design, string $userId, string $action, ?string $fromStatus, ?string $toStatus, ?string $reason = null): void
     {

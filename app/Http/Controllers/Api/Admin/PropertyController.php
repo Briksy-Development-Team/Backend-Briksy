@@ -378,7 +378,12 @@ class PropertyController extends Controller
     {
         $this->assertPropertyCategory($request);
         abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
-        $propertyListing->update(['status' => \App\Support\Properties\PropertyWorkflow::STATUS_ARCHIVED]);
+        $propertyListing->update([
+            'archived_from_status' => $propertyListing->status === \App\Support\Properties\PropertyWorkflow::STATUS_ARCHIVED
+                ? $propertyListing->archived_from_status
+                : $propertyListing->status,
+            'status' => \App\Support\Properties\PropertyWorkflow::STATUS_ARCHIVED,
+        ]);
         return $this->success([], 'Property listing archived successfully.');
     }
 
@@ -386,7 +391,10 @@ class PropertyController extends Controller
     {
         $this->assertPropertyCategory($request);
         abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
-        $propertyListing->update(['status' => \App\Support\Properties\PropertyWorkflow::STATUS_PUBLISHED]);
+        $propertyListing->update([
+            'status' => $propertyListing->archived_from_status ?: \App\Support\Properties\PropertyWorkflow::STATUS_PUBLISHED,
+            'archived_from_status' => null,
+        ]);
         return $this->success([], 'Property listing restored successfully.');
     }
 

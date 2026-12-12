@@ -84,13 +84,21 @@ class BuilderProjectController extends Controller
 
     public function archive(BuilderProject $builderProject)
     {
-        $builderProject->update(['status' => PropertyWorkflow::STATUS_ARCHIVED]);
+        $builderProject->update([
+            'archived_from_status' => $builderProject->status === PropertyWorkflow::STATUS_ARCHIVED
+                ? $builderProject->archived_from_status
+                : $builderProject->status,
+            'status' => PropertyWorkflow::STATUS_ARCHIVED,
+        ]);
         return $this->success([], 'Builder project archived successfully.');
     }
 
     public function restore(BuilderProject $builderProject)
     {
-        $builderProject->update(['status' => PropertyWorkflow::STATUS_PUBLISHED]);
+        $builderProject->update([
+            'status' => $builderProject->archived_from_status ?: PropertyWorkflow::STATUS_PUBLISHED,
+            'archived_from_status' => null,
+        ]);
         return $this->success([], 'Builder project restored successfully.');
     }
 }

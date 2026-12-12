@@ -488,6 +488,15 @@ class PropertyController extends Controller
             'rejection_reason' => $extraUpdates['rejection_reason'] ?? ($status === PropertyWorkflow::STATUS_REJECTED ? null : $propertyListing->rejection_reason),
         ], $extraUpdates);
 
+        if ($status === PropertyWorkflow::STATUS_ARCHIVED) {
+            $updates['archived_from_status'] = $propertyListing->status === PropertyWorkflow::STATUS_ARCHIVED
+                ? $propertyListing->archived_from_status
+                : $propertyListing->status;
+        } elseif ($propertyListing->status === PropertyWorkflow::STATUS_ARCHIVED) {
+            $updates['status'] = $propertyListing->archived_from_status ?: $status;
+            $updates['archived_from_status'] = null;
+        }
+
         if ($status === PropertyWorkflow::STATUS_PUBLISHED) {
             $updates['published_at'] = now();
         }

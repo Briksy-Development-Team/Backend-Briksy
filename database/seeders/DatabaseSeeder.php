@@ -22,6 +22,7 @@ class DatabaseSeeder extends Seeder
             ServiceSeeder::class,
             ServiceGroupSeeder::class,
             OrganizationSeeder::class,
+            HomeDesignSeeder::class,
             SubscriptionPlanSeeder::class,
             UserSeeder::class,
             CategoryDemoDataSeeder::class,

@@ -9,6 +9,7 @@ use App\Http\Requests\Api\SuperAdmin\ServiceUpdateRequest;
 use App\Http\Resources\SuperAdmin\ServiceMapResource;
 use App\Http\Resources\SuperAdmin\ServiceResource;
 use App\Models\Service;
+use App\Models\ServiceCategory;
 use App\Models\ServiceMedia;
 use App\Models\Organization;
 use App\Models\ActivityLog;
@@ -41,7 +42,7 @@ class ServiceController extends Controller
     {
         $query = Service::query()
             ->whereHas('organizationType', fn ($typeQuery) => $typeQuery->whereIn('slug', ['trades-professionals', 'solo-traders']))
-            ->with(['organizationType', 'organization', 'media', 'marketingReels'])
+            ->with(['organizationType', 'organization', 'serviceCategory', 'media', 'marketingReels'])
             ->withCount(['organizations', 'serviceGroups']);
 
         if (!$request->user()?->isSuperAdmin() && !$request->user()?->isGlobalStaff()) {
@@ -102,7 +103,7 @@ class ServiceController extends Controller
                     ->where('organization_id', $organization->id)
                     ->orWhereHas('organizations', fn ($organizationQuery) => $organizationQuery->whereKey($organization->id));
             })
-            ->with(['organizationType', 'organization', 'media', 'marketingReels'])
+            ->with(['organizationType', 'organization', 'serviceCategory', 'media', 'marketingReels'])
             ->withCount(['organizations', 'serviceGroups']);
 
         ApiQueryBuilder::applySearch($query, $request->search(), $request->searchableColumns());
@@ -132,17 +133,23 @@ class ServiceController extends Controller
     public function categories(Request $request): JsonResponse
     {
         $user = $request->user();
-        $catalog = $user ? $this->planCapabilities->serviceCatalog($user) : collect();
+        $categories = ServiceCategory::query()
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
 
         return $this->success([
             'active' => $user ? $this->planCapabilities->resolved($user)['active'] : false,
-            'categories' => $catalog->map(fn (Service $service): array => [
-                'slug' => $service->slug,
-                'label' => $service->category ?: $service->name,
-                'name' => $service->name,
+            'categories' => $categories->map(fn (ServiceCategory $category): array => [
+                'id' => $category->id,
+                'slug' => $category->slug,
+                'label' => $category->name,
+                'name' => $category->name,
+                'is_active' => (bool) $category->is_active,
             ])->values()->all(),
-            'message' => $catalog->isEmpty()
-                ? 'No service categories are available on the current subscription plan.'
+            'message' => $categories->isEmpty()
+                ? 'No service categories are available.'
                 : null,
         ], 'Service categories retrieved successfully.');
     }
@@ -161,7 +168,7 @@ class ServiceController extends Controller
     {
         abort_unless($this->canAccessService($request, $service), 403);
 
-        $service->load(['organizationType', 'organization', 'media', 'marketingReels', 'activityLogs'])
+        $service->load(['organizationType', 'organization', 'serviceCategory', 'media', 'marketingReels', 'activityLogs'])
             ->loadCount(['organizations', 'serviceGroups']);
 
         return $this->success(
@@ -186,7 +193,7 @@ class ServiceController extends Controller
 
         $this->storeMedia($service, $request);
 
-        $service->load(['organizationType', 'organization', 'media', 'marketingReels', 'activityLogs'])
+        $service->load(['organizationType', 'organization', 'serviceCategory', 'media', 'marketingReels', 'activityLogs'])
             ->loadCount(['organizations', 'serviceGroups']);
 
         if ($service->organization_id) {
@@ -300,14 +307,15 @@ class ServiceController extends Controller
     private function buildPayload(Request $request, ?Service $service = null): array
     {
         $validated = $request->validated();
-
-        $name = $validated['name'] ?? $service?->name;
-        $title = $validated['title'] ?? $name;
+        $category = $this->resolveServiceCategory($request, $service);
+        $name = $category?->name ?: ($service?->name ?: trim((string) ($validated['name'] ?? '')));
+        $title = $category?->name ?: ($validated['title'] ?? $name);
 
         $payload = [
             'name' => $name,
             'title' => $title,
-            'category' => $this->derivedCategory($request, $service),
+            'service_category_id' => $category?->id ?: $service?->service_category_id,
+            'category' => $category?->name ?: $this->derivedCategory($request, $service),
             'slug' => $this->uniqueServiceSlug($validated['slug'] ?? null, $name, $service),
             'description' => $validated['description'] ?? $service?->description,
             'service_area' => $validated['service_area'] ?? $service?->service_area,
@@ -332,6 +340,32 @@ class ServiceController extends Controller
         }
 
         return $payload;
+    }
+
+    private function resolveServiceCategory(Request $request, ?Service $service = null): ?ServiceCategory
+    {
+        $categoryId = $request->validated()['service_category_id'] ?? null;
+
+        if (!$categoryId) {
+            if ($service?->service_category_id) {
+                return $service->serviceCategory ?: ServiceCategory::find($service->service_category_id);
+            }
+
+            if ($service !== null) {
+                return null; // Legacy records remain editable without migration data.
+            }
+
+            abort(422, 'A service category is required.');
+        }
+
+        $category = ServiceCategory::find($categoryId);
+        abort_unless($category, 422, 'The selected service category is invalid.');
+
+        if (!$category->is_active && $category->id !== $service?->service_category_id) {
+            abort(422, 'The selected service category is inactive.');
+        }
+
+        return $category;
     }
 
     private function derivedCategory(Request $request, ?Service $service = null): ?string

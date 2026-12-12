@@ -38,12 +38,16 @@ class BuilderProjectController extends Controller
     public function store(Request $request)
     {
         $entitlements = $this->planCapabilities->resolved($request->user());
+        $feature = $this->planCapabilities->featureByKey($request->user(), 'projects');
         $limit = $entitlements['limits']['projects'] ?? 0;
         $used = BuilderProject::where('organization_id', $request->user()->organization_id)->count();
         if (!$entitlements['active']) {
             throw new HttpResponseException(response()->json(['success' => false, 'code' => 'SUBSCRIPTION_REQUIRED', 'message' => 'An active subscription is required.'], 402));
         }
-        if ((int) $limit > 0 && $used >= (int) $limit) {
+        if (!($feature['enabled'] ?? false)) {
+            throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_FEATURE_REQUIRED', 'message' => 'Your current plan does not include Builder Projects.'], 403));
+        }
+        if ($limit !== null && $used >= (int) $limit) {
             throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_PROJECT_LIMIT_REACHED', 'message' => sprintf('Your plan allows up to %d projects.', $limit)], 422));
         }
         $data = $this->validatedProjectData($request, true);
@@ -131,7 +135,11 @@ class BuilderProjectController extends Controller
             'images' => ['nullable', 'array', 'max:50'],
             'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:102400'],
             'videos' => ['nullable', 'array', 'max:20'],
-            'videos.*' => ['file', 'mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm', 'max:1048576'],
+            // Browser uploads are not consistent about the reported MIME type
+            // (some valid files arrive as application/octet-stream). The
+            // extension rule is the reliable check here; storage still only
+            // accepts the explicitly supported video formats.
+            'videos.*' => ['file', 'mimes:mp4,mov,avi,mkv,webm,m4v,ogv,3gp', 'max:1048576'],
         ];
         if ($includeStatus) {
             $rules['status'] = ['nullable', 'string', 'max:30'];

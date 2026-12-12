@@ -49,19 +49,27 @@ class PublicMediaEntitlementService
             return in_array($this->normalise($feature['name'] ?? ''), $featureNames, true);
         });
 
+        $addonKey = $mediaType === 'video' ? 'videos' : ($mediaType === 'image' ? 'images' : null);
+        $addonCapacity = $addonKey ? (int) $subscription->addons
+            ->loadMissing('addon')
+            ->filter(fn ($subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive())
+            ->sum(fn ($subscriptionAddon): int => max(0, (int) $subscriptionAddon->quantity) * max(0, (int) data_get($subscriptionAddon->addon?->limits, $addonKey, 0))) : 0;
+
         if (! is_array($feature)) {
             // Existing property plans pre-date media entitlements. Keep their
             // current public behaviour until explicit media features exist.
-            return null;
+            return $addonCapacity > 0 ? $addonCapacity : null;
         }
 
         if (! ($feature['enabled'] ?? false)) {
             return 0;
         }
 
-        return array_key_exists('value', $feature) && $feature['value'] === null
-            ? null
-            : max(0, (int) ($feature['value'] ?? 0));
+        if (array_key_exists('value', $feature) && $feature['value'] === null) {
+            return $addonCapacity > 0 ? $addonCapacity : null;
+        }
+
+        return max(0, (int) ($feature['value'] ?? 0)) + $addonCapacity;
     }
 
     public function take(Collection $media, ?int $limit): Collection
@@ -156,6 +164,10 @@ class PublicMediaEntitlementService
             $names[] = "project {$mediaType}s";
         }
 
+        if ($entity === 'home_design') {
+            $names[] = "home design {$mediaType}s";
+        }
+
         if (in_array($mediaType, ['reel', 'short', 'shorts', 'reels'], true)) {
             $names[] = 'reels';
             $names[] = 'marketing content';
@@ -165,6 +177,7 @@ class PublicMediaEntitlementService
         // Subscription plans may expose these limits using the platform-wide
         // labels shown in the plan catalogue.
         $names[] = $mediaType === 'image' ? 'images limit' : ($mediaType === 'video' ? 'videos limit' : 'reels');
+        $names[] = $mediaType === 'image' ? 'images' : ($mediaType === 'video' ? 'videos' : 'reels');
 
         return array_values(array_unique(array_map(fn (string $name): string => $this->normalise($name), $names)));
     }

@@ -340,6 +340,7 @@ Route::prefix('admin')->group(function (): void {
         Route::patch('home-designs/{homeDesign}/archive', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::patch('home-designs/{homeDesign}/restore', [\App\Http\Controllers\Api\Admin\HomeDesignController::class, 'restore'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::get('inclusion-packages', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'index'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::get('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'show'])->middleware(['module:builder_management', 'permission:project.view']);
         Route::post('inclusion-packages', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'store'])->middleware(['module:builder_management', 'permission:project.create']);
         Route::put('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'update'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::patch('inclusion-packages/{inclusionPackage}/archive', [\App\Http\Controllers\Api\Admin\InclusionPackageController::class, 'archive'])->middleware(['module:builder_management', 'permission:project.update']);
@@ -348,6 +349,7 @@ Route::prefix('admin')->group(function (): void {
         Route::post('builder-profile/documents', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadProfileDocuments'])->middleware(['module:builder_management', 'permission:company.update|project.update']);
         Route::post('builder-profile/submit', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'submitProfile'])->middleware(['module:builder_management', 'permission:company.update|project.update']);
         Route::get('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'displayHomes'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::get('display-homes/{displayHome}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'showDisplayHome'])->middleware(['module:builder_management', 'permission:project.view']);
         Route::post('display-homes', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storeDisplayHome'])->middleware(['module:builder_management', 'permission:project.create']);
         Route::put('display-homes/{displayHome}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updateDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::post('display-homes/{displayHome}/media', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadDisplayHomeMedia'])->middleware(['module:builder_management', 'permission:project.update']);
@@ -355,6 +357,7 @@ Route::prefix('admin')->group(function (): void {
         Route::patch('display-homes/{displayHome}/archive', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'archiveDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::patch('display-homes/{displayHome}/restore', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'restoreDisplayHome'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::get('house-land-packages', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'packages'])->middleware(['module:builder_management', 'permission:project.view']);
+        Route::get('house-land-packages/{package}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'showPackage'])->middleware(['module:builder_management', 'permission:project.view']);
         Route::post('house-land-packages', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'storePackage'])->middleware(['module:builder_management', 'permission:project.create']);
         Route::put('house-land-packages/{package}', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'updatePackage'])->middleware(['module:builder_management', 'permission:project.update']);
         Route::post('house-land-packages/{package}/media', [\App\Http\Controllers\Api\Admin\BuilderMarketplaceController::class, 'uploadPackageMedia'])->middleware(['module:builder_management', 'permission:project.update']);
@@ -478,14 +481,17 @@ Route::prefix('super-admin')->group(function (): void {
         Route::patch('builder-profiles/{builderProfile}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approveProfile'])->middleware('permission:company.update');
         Route::patch('builder-profiles/{builderProfile}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectProfile'])->middleware('permission:company.update');
         Route::get('display-homes', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'displayHomes'])->middleware('permission:property.view');
+        Route::get('display-homes/{displayHome}', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'showDisplayHome'])->middleware('permission:property.view');
         Route::patch('display-homes/{displayHome}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approveDisplayHome'])->middleware('permission:property.approve');
         Route::patch('display-homes/{displayHome}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectDisplayHome'])->middleware('permission:property.reject');
         Route::patch('display-homes/{displayHome}/archive', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'archiveDisplayHome'])->middleware('permission:property.update');
         Route::get('house-land-packages', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'packages'])->middleware('permission:property.view');
+        Route::get('house-land-packages/{package}', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'showPackage'])->middleware('permission:property.view');
         Route::patch('house-land-packages/{package}/approve', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'approvePackage'])->middleware('permission:property.approve');
         Route::patch('house-land-packages/{package}/reject', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'rejectPackage'])->middleware('permission:property.reject');
         Route::patch('house-land-packages/{package}/archive', [\App\Http\Controllers\Api\SuperAdmin\BuilderMarketplaceController::class, 'archivePackage'])->middleware('permission:property.update');
         Route::get('inclusion-packages', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'index'])->middleware('permission:project.view');
+        Route::get('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'show'])->middleware('permission:project.view');
         Route::post('inclusion-packages', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'store'])->middleware('permission:project.create');
         Route::put('inclusion-packages/{inclusionPackage}', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'update'])->middleware('permission:project.update');
         Route::patch('inclusion-packages/{inclusionPackage}/archive', [\App\Http\Controllers\Api\SuperAdmin\InclusionPackageController::class, 'archive'])->middleware('permission:project.update');

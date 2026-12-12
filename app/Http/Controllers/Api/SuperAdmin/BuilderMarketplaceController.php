@@ -33,6 +33,11 @@ class BuilderMarketplaceController extends Controller
         return $this->paginated($items, $items, 'Display homes retrieved successfully.');
     }
 
+    public function showDisplayHome(BuilderDisplayHome $displayHome)
+    {
+        return $this->success($displayHome->load(['organization', 'homeDesign', 'variant', 'media', 'approvalEvents.user']), 'Display home retrieved successfully.');
+    }
+
     public function approveProfile(Request $request, BuilderProfile $builderProfile)
     {
         $fromStatus = $builderProfile->verification_status;
@@ -54,6 +59,11 @@ class BuilderMarketplaceController extends Controller
     {
         $items = $this->filtered($request, BuilderHouseLandPackage::query()->with(['organization', 'homeDesign', 'approvalEvents.user']));
         return $this->paginated($items, $items, 'House and land packages retrieved successfully.');
+    }
+
+    public function showPackage(BuilderHouseLandPackage $package)
+    {
+        return $this->success($package->load(['organization', 'homeDesign', 'variant', 'landPropertyListing', 'media', 'approvalEvents.user']), 'House and land package retrieved successfully.');
     }
 
     public function enquiries(Request $request)

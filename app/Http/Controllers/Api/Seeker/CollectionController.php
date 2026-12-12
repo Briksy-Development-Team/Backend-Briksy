@@ -53,7 +53,7 @@ class CollectionController extends Controller
                     ->with(['collectable' => function ($morphQuery): void {
                         $morphQuery->morphWith([
                             PropertyListing::class => ['media'],
-                            Service::class => ['media'],
+                            Service::class => ['media', 'serviceCategory'],
                         ]);
                     }])
                     ->latest()
@@ -148,7 +148,7 @@ class CollectionController extends Controller
                 $morphQuery->morphWith([
                     PropertyListing::class => ['organization.organizationType', 'propertyType', 'media', 'features.group'],
                     Organization::class => ['organizationType', 'services'],
-                    Service::class => ['organization', 'media'],
+                    Service::class => ['organization', 'media', 'serviceCategory'],
                 ]);
             }])
             ->latest()

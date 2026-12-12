@@ -68,13 +68,24 @@ class MarketingReelService
     public function limit(Organization $organization): ?int
     {
         $subscription = $organization->currentSubscription()->with('plan')->first();
+        if (!$subscription || !in_array($subscription->status, ['active', 'trialing'], true)
+            || ($subscription->current_period_start?->isFuture() ?? false)
+            || ($subscription->current_period_end?->isPast() ?? false)) {
+            return 0;
+        }
         // Legacy plans can contain duplicate feature rows. The last row is
         // the value shown and edited by the plan UI, so it must win.
         $feature = collect($subscription?->plan?->features ?? [])->reverse()->first(
             fn (array $item): bool => in_array(strtolower((string) ($item['name'] ?? '')), ['reels', 'marketing content', 'marketing content (shorts/reels)'], true)
         );
-        if (!$subscription || !$feature || !($feature['enabled'] ?? false)) return 0;
-        return array_key_exists('value', $feature) && $feature['value'] !== null ? max(0, (int) $feature['value']) : null;
+        $addonCapacity = (int) $subscription->addons->loadMissing('addon')
+            ->filter(fn ($subscriptionAddon): bool => $subscriptionAddon->isCurrentlyActive())
+            ->sum(fn ($subscriptionAddon): int => max(0, (int) $subscriptionAddon->quantity)
+                * max(0, (int) data_get($subscriptionAddon->addon?->limits, 'reels', 0)));
+        if (!$feature) return $addonCapacity > 0 ? $addonCapacity : 0;
+        if (!($feature['enabled'] ?? false)) return $addonCapacity;
+        if (array_key_exists('value', $feature) && $feature['value'] === null) return null;
+        return max(0, (int) ($feature['value'] ?? 0)) + $addonCapacity;
     }
 
     private function error(string $code, string $message): never

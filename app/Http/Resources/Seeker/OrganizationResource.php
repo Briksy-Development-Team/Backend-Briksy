@@ -149,7 +149,9 @@ class OrganizationResource extends JsonResource
                     'images' => $this->serviceMedia($request, $service, 'image'),
                     'videos' => $this->serviceMedia($request, $service, 'video'),
                     'id' => $service->id,
-                    'name' => $service->name,
+                    'name' => $service->serviceCategory?->name ?: $service->name,
+                    'category' => $service->serviceCategory?->name ?: $service->category,
+                    'service_category_id' => $service->service_category_id,
                     'slug' => $service->slug,
                     'description' => $service->pivot?->description ?? $service->description,
                     'starting_price' => $service->pivot?->starting_price !== null

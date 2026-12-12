@@ -95,7 +95,7 @@ class AiSearchController extends Controller
             ])->values()->all();
 
         $resolver = app(PlanCapabilityResolver::class);
-        $services = Service::query()->where('is_active', true)->whereHas('organization', fn ($query) => $query->where('is_verified', true))->with('organization')
+        $services = Service::query()->where('is_active', true)->whereHas('organization', fn ($query) => $query->where('is_verified', true))->with(['organization', 'serviceCategory'])
             ->where(function ($query) use ($terms): void {
                 foreach ($terms as $term) {
                     $query->orWhere('name', 'like', "%{$term}%")->orWhere('title', 'like', "%{$term}%")->orWhere('category', 'like', "%{$term}%")->orWhere('description', 'like', "%{$term}%");
@@ -104,8 +104,8 @@ class AiSearchController extends Controller
                 $service->organization,
                 $service->slug ?: $service->category,
             ))->map(fn (Service $service): array => [
-                'type' => 'service', 'id' => $service->generated_id ?: $service->id, 'name' => $service->name ?: $service->title,
-                'description' => $service->description, 'category' => $service->category, 'service_area' => $service->service_area, 'organization' => $service->organization?->name, 'verified' => true,
+                'type' => 'service', 'id' => $service->generated_id ?: $service->id, 'name' => $service->serviceCategory?->name ?: ($service->name ?: $service->title),
+                'description' => $service->description, 'category' => $service->serviceCategory?->name ?: $service->category, 'service_area' => $service->service_area, 'organization' => $service->organization?->name, 'verified' => true,
             ])->values()->all();
 
         return [array_merge($properties, $services), $filters];

@@ -30,13 +30,13 @@ final class PlanCapabilityResolver
         'active_services' => ['Active Services', 'Services'],
         'property_listings' => ['Property Listings', 'Properties'],
         'staff_members' => ['Team Members', 'Staff Seats'],
-        'maximum_images' => ['Portfolio Photos', 'Service Images', 'Property Images', 'Project Images', 'Images Limit'],
-        'maximum_videos' => ['Portfolio Videos', 'Service Videos', 'Property Videos', 'Project Videos', 'Videos Limit'],
-        'video_upload' => ['Portfolio Videos', 'Video Upload', 'Project Videos', 'Videos Limit'],
+        'maximum_images' => ['Images', 'Portfolio Photos', 'Service Images', 'Property Images', 'Project Images', 'Home Design Images', 'Images Limit'],
+        'maximum_videos' => ['Videos', 'Portfolio Videos', 'Service Videos', 'Property Videos', 'Project Videos', 'Home Design Videos', 'Videos Limit'],
+        'video_upload' => ['Videos', 'Portfolio Videos', 'Video Upload', 'Project Videos', 'Home Design Videos', 'Videos Limit'],
         'reels' => ['Reels'],
         'projects' => ['Projects'],
         'project_listings' => ['Project Listings'],
-        'home_designs' => ['Home Designs', 'Projects', 'Project Listings'],
+        'home_designs' => ['Home Designs'],
         'design_variants' => ['Design Variants', 'Home Design Variants', 'Variants'],
         'display_homes' => ['Display Homes', 'Projects', 'Project Listings'],
         'house_land_packages' => ['House & Land Packages', 'Projects', 'Project Listings'],
@@ -225,6 +225,14 @@ final class PlanCapabilityResolver
             || ($status === 'trialing' && $user->isTrialActive())
             || ($status === 'active' && $subscriptionInPeriod);
         $plan = $organization?->plan;
+        $propertyFeature = $this->featureByKey($user, 'property_listings');
+        $propertyLimit = ($propertyFeature['configured'] ?? false)
+            ? (($propertyFeature['enabled'] ?? false) ? $propertyFeature['value'] : 0)
+            : ($plan?->property_limit ?? 0);
+        $staffFeature = $this->featureByKey($user, 'staff_members');
+        $staffLimit = ($staffFeature['configured'] ?? false)
+            ? (($staffFeature['enabled'] ?? false) ? $staffFeature['value'] : 0)
+            : ($plan?->staff_seat_limit ?? 0);
 
         $features = [];
         foreach (array_keys(self::FEATURE_ALIASES) as $key) {
@@ -284,16 +292,16 @@ final class PlanCapabilityResolver
                 'current_period_end' => $subscription->current_period_end?->toISOString(),
             ] : null,
             'limits' => [
-                'property_listings' => $active ? (((int) ($this->featureByKey($user, 'property_listings')['value'] ?? $plan?->property_limit ?? 0)) + $this->addonCapacity($activeAddons, 'properties')) : 0,
-                'staff_members' => $active ? (((int) ($this->featureByKey($user, 'staff_members')['value'] ?? $plan?->staff_seat_limit ?? 0)) + $this->addonCapacity($activeAddons, 'employees')) : 0,
+                'property_listings' => $active ? (($propertyLimit === null ? null : max(0, (int) $propertyLimit) + $this->addonCapacity($activeAddons, 'properties'))) : 0,
+                'staff_members' => $active ? (($staffLimit === null ? null : max(0, (int) $staffLimit) + $this->addonCapacity($activeAddons, 'employees'))) : 0,
                 'active_services' => $features['active_services']['value'],
-                'images' => $features['maximum_images']['value'],
-                'videos' => $features['maximum_videos']['value'],
-                'reels' => $features['reels']['value'],
+                'images' => $active ? $this->effectiveMediaLimit($features['maximum_images']['value'], $activeAddons, 'images') : 0,
+                'videos' => $active ? $this->effectiveMediaLimit($features['maximum_videos']['value'], $activeAddons, 'videos') : 0,
+                'reels' => $active ? $this->effectiveCapacity($features['reels']['value'], $activeAddons, 'reels') : 0,
                 'service_areas' => $features['service_areas']['value'],
                 'service_categories' => $features['service_categories']['value'],
-                'projects' => $features['projects']['value'],
-                'home_designs' => $features['home_designs']['value'],
+                'projects' => $active ? $this->effectiveCapacity($features['projects']['value'], $activeAddons, 'projects') : 0,
+                'home_designs' => $active ? $this->effectiveCapacity($features['home_designs']['value'], $activeAddons, 'home_designs') : 0,
                 'design_variants' => $features['design_variants']['value'],
                 'display_homes' => $features['display_homes']['value'],
                 'house_land_packages' => $features['house_land_packages']['value'],
@@ -315,6 +323,24 @@ final class PlanCapabilityResolver
             fn (SubscriptionAddon $subscriptionAddon): int => max(0, (int) $subscriptionAddon->quantity)
                 * max(0, (int) data_get($subscriptionAddon->addon?->limits, $limitKey, 0))
         );
+    }
+
+    private function effectiveCapacity(mixed $base, Collection $activeAddons, string $limitKey): ?int
+    {
+        if ($base === null) {
+            return null;
+        }
+
+        return max(0, (int) $base) + $this->addonCapacity($activeAddons, $limitKey);
+    }
+
+    private function effectiveMediaLimit(mixed $base, Collection $activeAddons, string $limitKey): ?int
+    {
+        if ($base === null) {
+            return $this->addonCapacity($activeAddons, $limitKey) > 0 ? $this->addonCapacity($activeAddons, $limitKey) : null;
+        }
+
+        return max(0, (int) $base) + $this->addonCapacity($activeAddons, $limitKey);
     }
 
     public function enabledFeatures(User $user): array
@@ -458,6 +484,34 @@ final class PlanCapabilityResolver
         }
 
         $needle = mb_strtolower(trim((string) $value));
+        // New services are linked directly to the managed category record.
+        // Resolve that record first so newly-created categories remain visible
+        // even when there is no legacy catalogue Service row with the same slug.
+        $managedCategory = ServiceCategory::query()
+            ->where('is_active', true)
+            ->where(function ($query) use ($needle): void {
+                $query->whereRaw('LOWER(slug) = ?', [$needle])
+                    ->orWhereRaw('LOWER(name) = ?', [$needle]);
+            })
+            ->first();
+        if ($managedCategory) {
+            $limit = array_key_exists('value', $feature) && $feature['value'] !== null
+                ? max(0, (int) $feature['value'])
+                : null;
+            if ($limit === null) {
+                return true;
+            }
+
+            $allowedIds = ServiceCategory::query()
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->limit($limit)
+                ->pluck('id');
+
+            return $allowedIds->contains($managedCategory->id);
+        }
+
         return $needle !== '' && $this->serviceCatalogForOrganization($organization)->contains(
             fn (Service $service): bool => in_array($needle, array_filter([
                 mb_strtolower((string) $service->slug),

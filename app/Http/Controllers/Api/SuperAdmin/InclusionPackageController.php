@@ -18,6 +18,11 @@ class InclusionPackageController extends Controller
         return $this->paginated($items, $items, 'Inclusion packages retrieved successfully.');
     }
 
+    public function show(InclusionPackage $inclusionPackage)
+    {
+        return $this->success($inclusionPackage->load(['organization', 'homeDesigns']), 'Inclusion package retrieved successfully.');
+    }
+
     public function store(Request $request)
     {
         return $this->created(InclusionPackage::create($this->validated($request, true)), 'Inclusion package created successfully.');

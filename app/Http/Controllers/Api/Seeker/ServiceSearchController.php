@@ -18,7 +18,7 @@ class ServiceSearchController extends Controller
         $query = Service::query()
             ->where('is_active', true)
             ->whereHas('organization', fn ($organizationQuery) => $organizationQuery->where('is_verified', true))
-            ->with(['organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'media', 'marketingReels']);
+            ->with(['organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'serviceCategory', 'media', 'marketingReels']);
 
         ApiQueryBuilder::applySearch($query, $request->string('search')->toString(), ['name', 'title', 'category', 'description']);
 
@@ -29,7 +29,12 @@ class ServiceSearchController extends Controller
                         ->where('slug', $request->input($field))
                         ->where('is_active', true)
                         ->first();
-                    $query->whereRaw('LOWER(category) = ?', [strtolower($category?->name ?? $request->input($field))]);
+                    $query->where(function ($serviceQuery) use ($category, $request): void {
+                        $serviceQuery->whereRaw('LOWER(category) = ?', [strtolower($category?->name ?? $request->input('category'))]);
+                        if ($category) {
+                            $serviceQuery->orWhereHas('serviceCategory', fn ($categoryQuery) => $categoryQuery->whereKey($category->id));
+                        }
+                    });
                 } else {
                     $query->where($field, $request->input($field));
                 }
@@ -55,7 +60,7 @@ class ServiceSearchController extends Controller
     {
         abort_unless($service->is_active && $service->organization?->is_verified, 404);
         abort_unless(app(PlanCapabilityResolver::class)->serviceCategoryAllowedForOrganization($service->organization, $service->slug ?: $service->category), 404);
-        $service->load(['organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'media', 'marketingReels']);
+        $service->load(['organization.currentSubscription.plan', 'organization.currentSubscription.addons.addon', 'serviceCategory', 'media', 'marketingReels']);
 
         return $this->success(new ServiceResource($service), 'Service retrieved successfully.');
     }

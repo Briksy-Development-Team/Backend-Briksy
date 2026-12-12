@@ -27,7 +27,7 @@ class MarketingReelController extends Controller
         [$entity, $organization] = $this->resolveEntity($request, $entityType, $entityId);
         $validated = $request->validate([
             'reels' => ['required', 'array', 'max:20'],
-            'reels.*' => ['required', 'file', 'mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska,video/webm', 'mimes:mp4,mov,avi,mkv,webm', 'max:1048576'],
+            'reels.*' => ['required', 'file', 'mimes:mp4,mov,avi,mkv,webm,m4v,ogv,3gp', 'max:1048576'],
         ]);
         $items = $this->reels->upload($entity, $organization, $validated['reels'], $request->user()->isSuperAdmin() || $request->user()->isGlobalStaff());
         return $this->created(['items' => MarketingReelResource::collection($items)->resolve()], 'Marketing reels uploaded successfully.');

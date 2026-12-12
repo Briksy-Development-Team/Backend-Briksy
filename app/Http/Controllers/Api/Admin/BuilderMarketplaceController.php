@@ -108,6 +108,12 @@ class BuilderMarketplaceController extends Controller
         return $this->paginated($items, $items, 'Display homes retrieved successfully.');
     }
 
+    public function showDisplayHome(Request $request, BuilderDisplayHome $displayHome)
+    {
+        $this->assertOwner($request, $displayHome->organization_id);
+        return $this->success($displayHome->load(['organization', 'homeDesign', 'variant', 'media', 'approvalEvents.user']), 'Display home retrieved successfully.');
+    }
+
     public function storeDisplayHome(Request $request)
     {
         $this->assertCatalogueEntitlement($request, 'display_homes', 'Display Homes');
@@ -172,6 +178,12 @@ class BuilderMarketplaceController extends Controller
             ->latest()
             ->paginate(max(1, min($request->integer('per_page', 20), 100)));
         return $this->paginated($items, $items, 'House and land packages retrieved successfully.');
+    }
+
+    public function showPackage(Request $request, BuilderHouseLandPackage $package)
+    {
+        $this->assertOwner($request, $package->organization_id);
+        return $this->success($package->load(['organization', 'homeDesign', 'variant', 'landPropertyListing', 'media', 'approvalEvents.user']), 'House and land package retrieved successfully.');
     }
 
     public function storePackage(Request $request)

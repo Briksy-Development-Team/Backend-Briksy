@@ -24,6 +24,8 @@ class ServiceStoreRequest extends FormRequest
 
     public function rules(): array
     {
-        return ServiceListingRules::store();
+        $rules = ServiceListingRules::store();
+        $rules['service_category_id'] = ['required', 'uuid', 'exists:service_categories,id'];
+        return $rules;
     }
 }

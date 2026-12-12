@@ -22,7 +22,7 @@ class HomeDesignController extends Controller
         return $this->paginated($items, $items, 'Home designs retrieved successfully.');
     }
 
-    public function show(HomeDesign $homeDesign) { return $this->success($homeDesign->load(['organization', 'variants', 'facades', 'interiorOptions', 'approvalEvents.user']), 'Home design retrieved successfully.'); }
+    public function show(HomeDesign $homeDesign) { return $this->success($homeDesign->load(['organization', 'variants', 'facades', 'interiorOptions', 'approvalEvents.user', 'media']), 'Home design retrieved successfully.'); }
 
     public function approve(Request $request, HomeDesign $homeDesign)
     {

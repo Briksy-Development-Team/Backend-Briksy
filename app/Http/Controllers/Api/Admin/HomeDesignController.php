@@ -8,6 +8,7 @@ use App\Models\HomeDesign;
 use App\Models\HomeDesignApprovalEvent;
 use App\Models\HomeDesignVariant;
 use App\Models\Media;
+use App\Models\Organization;
 use App\Support\Properties\PropertyWorkflow;
 use App\Services\PublicMediaEntitlementService;
 use App\Support\Business\PlanCapabilityResolver;
@@ -45,20 +46,23 @@ class HomeDesignController extends Controller
     public function show(Request $request, HomeDesign $homeDesign)
     {
         $this->assertOwner($request, $homeDesign);
-        return $this->success($homeDesign->load(['variants', 'facades', 'interiorOptions', 'inclusionPackages', 'approvalEvents.user']), 'Home design retrieved successfully.');
+        return $this->success($homeDesign->load(['variants', 'facades', 'interiorOptions', 'inclusionPackages', 'approvalEvents.user', 'media']), 'Home design retrieved successfully.');
     }
 
     public function store(Request $request)
     {
-        $this->assertCatalogueEntitlement($request);
-        $data = $this->validated($request);
-        $this->assertVariantEntitlement($request, count(array_filter((array) ($data['variants'] ?? []), fn ($variant): bool => filled($variant['name'] ?? null))));
-        $data['organization_id'] = $request->user()->organization_id;
-        $data['created_by'] = $request->user()->id;
-        $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['name'], $data['organization_id']);
-        $data['status'] = 'draft';
-        $design = HomeDesign::create($data);
-        $this->syncChildren($design, $request);
+        $design = DB::transaction(function () use ($request): HomeDesign {
+            $this->assertCatalogueEntitlement($request);
+            $data = $this->validated($request);
+            $this->assertVariantEntitlement($request, count(array_filter((array) ($data['variants'] ?? []), fn ($variant): bool => filled($variant['name'] ?? null))));
+            $data['organization_id'] = $request->user()->organization_id;
+            $data['created_by'] = $request->user()->id;
+            $data['slug'] = $this->uniqueSlug($data['slug'] ?? $data['name'], $data['organization_id']);
+            $data['status'] = 'draft';
+            $design = HomeDesign::create($data);
+            $this->syncChildren($design, $request);
+            return $design;
+        });
         return $this->created($design->load(['variants', 'facades', 'interiorOptions']), 'Home design created successfully.');
     }
 
@@ -81,8 +85,8 @@ class HomeDesignController extends Controller
     public function duplicate(Request $request, HomeDesign $homeDesign)
     {
         $this->assertOwner($request, $homeDesign);
-
         $copy = DB::transaction(function () use ($homeDesign, $request): HomeDesign {
+            $this->assertCatalogueEntitlement($request);
             $copy = $homeDesign->replicate(['id', 'created_at', 'updated_at', 'published_at', 'submitted_at', 'reviewed_at', 'reviewed_by']);
             $copy->forceFill([
                 'organization_id' => $request->user()->organization_id,
@@ -145,9 +149,12 @@ class HomeDesignController extends Controller
     public function restore(Request $request, HomeDesign $homeDesign)
     {
         $this->assertOwner($request, $homeDesign);
-        $fromStatus = $homeDesign->status;
-        $homeDesign->update(['status' => 'draft']);
-        $this->recordApprovalEvent($homeDesign, $request->user()->id, 'restored', $fromStatus, $homeDesign->status);
+        DB::transaction(function () use ($request, $homeDesign): void {
+            $this->assertCatalogueEntitlement($request);
+            $fromStatus = $homeDesign->status;
+            $homeDesign->update(['status' => 'draft']);
+            $this->recordApprovalEvent($homeDesign, $request->user()->id, 'restored', $fromStatus, $homeDesign->status);
+        });
         return $this->success([], 'Home design restored as a draft.');
     }
 
@@ -158,7 +165,10 @@ class HomeDesignController extends Controller
             'images' => ['nullable', 'array', 'max:50'],
             'images.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:102400'],
             'videos' => ['nullable', 'array', 'max:20'],
-            'videos.*' => ['file', 'mimetypes:video/mp4,video/quicktime,video/webm', 'max:1048576'],
+            // Do not rely on the browser-reported MIME type; valid videos can
+            // arrive as application/octet-stream depending on the browser and
+            // source device. Laravel's mimes rule still verifies the content.
+            'videos.*' => ['file', 'mimes:mp4,mov,avi,mkv,webm,m4v,ogv,3gp', 'max:1048576'],
             'floorplans' => ['nullable', 'array', 'max:30'],
             'floorplans.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:51200'],
             'documents' => ['nullable', 'array', 'max:10'],
@@ -171,9 +181,9 @@ class HomeDesignController extends Controller
         $documents = (array) $request->file('documents', []);
         $documentCategory = $request->input('document_category', 'general');
         $organization = $request->user()->organization;
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'image', $homeDesign->media()->whereIn('media_type', ['image', 'floorplan'])->count(), count($images) + count($floorplans));
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'video', $homeDesign->media()->where('media_type', 'video')->count(), count($videos));
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'document', $homeDesign->media()->where('media_type', 'document')->count(), count($documents));
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'image', $homeDesign->media()->whereIn('media_type', ['image', 'floorplan'])->count(), count($images) + count($floorplans));
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'video', $homeDesign->media()->where('media_type', 'video')->count(), count($videos));
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'document', $homeDesign->media()->where('media_type', 'document')->count(), count($documents));
         $sortOrder = (int) ($homeDesign->media()->max('sort_order') ?? 0);
         $hasPrimary = $homeDesign->media()->where('media_type', 'image')->where('is_primary', true)->exists();
         foreach ($images as $file) {
@@ -377,8 +387,14 @@ class HomeDesignController extends Controller
         if (!($entitlements['features']['home_designs']['enabled'] ?? false)) {
             throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_FEATURE_REQUIRED', 'message' => 'Your current plan does not include Home Designs.'], 403));
         }
-        $limit = (int) ($entitlements['limits']['home_designs'] ?? 0);
-        if ($limit > 0 && HomeDesign::query()->where('organization_id', $request->user()->organization_id)->where('status', '!=', 'archived')->count() >= $limit) {
+        $limit = $entitlements['limits']['home_designs'] ?? null;
+        if ($limit !== null) {
+            // Serialise catalogue writes on the organisation row so two
+            // concurrent create/duplicate/restore requests cannot both pass
+            // the aggregate capacity check.
+            Organization::query()->whereKey($request->user()->organization_id)->lockForUpdate()->first();
+        }
+        if ($limit !== null && HomeDesign::query()->where('organization_id', $request->user()->organization_id)->where('status', '!=', 'archived')->lockForUpdate()->count() >= $limit) {
             throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_HOME_DESIGN_LIMIT_REACHED', 'message' => sprintf('Your plan allows up to %d home designs.', $limit)], 422));
         }
     }
@@ -398,8 +414,8 @@ class HomeDesignController extends Controller
             ], 403));
         }
 
-        $limit = $feature['value'] === null ? 0 : max(0, (int) $feature['value']);
-        if ($limit > 0) {
+        $limit = $feature['value'] === null ? null : max(0, (int) $feature['value']);
+        if ($limit !== null) {
             $existingCount = HomeDesignVariant::query()
                 ->whereHas('homeDesign', fn ($design) => $design->where('organization_id', $request->user()->organization_id))
                 ->where('status', '!=', 'archived')

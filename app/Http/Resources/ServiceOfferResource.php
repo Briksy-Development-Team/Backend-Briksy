@@ -28,8 +28,8 @@ class ServiceOfferResource extends JsonResource
                 return $this->service ? [
                     'id' => $this->service->id,
                     'generated_id' => $this->service->generated_id,
-                    'name' => $this->service->name,
-                    'category' => $this->service->category,
+                    'name' => $this->service->serviceCategory?->name ?: $this->service->name,
+                    'category' => $this->service->serviceCategory?->name ?: $this->service->category,
                 ] : null;
             }),
             'creator' => $this->whenLoaded('creator', function (): ?array {

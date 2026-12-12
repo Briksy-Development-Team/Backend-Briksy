@@ -39,11 +39,12 @@ class OrganizationSearchController extends Controller
                             ->where(function ($profileQuery): void {
                                 $profileQuery
                                     ->whereDoesntHave('builderProfile')
-                                    ->orWhereHas('builderProfile', fn ($profile) => $profile->where('is_published', true));
+                                ->orWhereHas('builderProfile', fn ($profile) => $profile->where('is_published', true))
+                                ->orWhereHas('propertyListings', fn ($property) => $property->visibleToSeekers());
                             });
                     });
             })
-            ->with(['organizationType', 'builderProfile.media', 'publicAgentProfiles.user', 'publicAgentProfiles.agentType', 'publicAgentProfiles.media', 'publicAgentProfiles' => fn ($profileQuery) => $profileQuery->withCount('properties'), 'currentSubscription.plan', 'currentSubscription.addons.addon', 'services.media', 'ownedServices.media', 'serviceGroups']);
+            ->with(['organizationType', 'builderProfile.media', 'publicAgentProfiles.user', 'publicAgentProfiles.agentType', 'publicAgentProfiles.media', 'publicAgentProfiles' => fn ($profileQuery) => $profileQuery->withCount('properties'), 'currentSubscription.plan', 'currentSubscription.addons.addon', 'services.serviceCategory', 'services.media', 'ownedServices.serviceCategory', 'ownedServices.media', 'serviceGroups']);
 
         if ($viewerId = $request->user('sanctum')?->id) {
             $query->withExists(['favorites as is_favourite' => fn ($favoriteQuery) => $favoriteQuery->where('user_id', $viewerId)]);
@@ -71,6 +72,7 @@ class OrganizationSearchController extends Controller
             $query->where(function ($organizationQuery) use ($serviceSlug, $categoryValues): void {
                 $matchesService = function ($serviceQuery) use ($serviceSlug, $categoryValues): void {
                     $serviceQuery->where('services.slug', $serviceSlug);
+                    $serviceQuery->orWhereHas('serviceCategory', fn ($categoryQuery) => $categoryQuery->where('service_categories.slug', $serviceSlug));
                     if ($categoryValues !== []) {
                         $placeholders = implode(', ', array_fill(0, count($categoryValues), '?'));
                         $serviceQuery->orWhereRaw("LOWER(services.category) IN ({$placeholders})", $categoryValues);
@@ -165,7 +167,9 @@ class OrganizationSearchController extends Controller
             'publicAgentProfiles.media',
             'publicAgentProfiles' => fn ($profileQuery) => $profileQuery->withCount('properties'),
             'currentSubscription.plan',
+            'services.serviceCategory',
             'services.media',
+            'ownedServices.serviceCategory',
             'ownedServices.media',
             'serviceGroups',
             'marketingReels',
@@ -211,6 +215,12 @@ class OrganizationSearchController extends Controller
                     'id' => $media->id,
                     'url' => $request->getSchemeAndHttpHost() . '/api/media/' . $media->id,
                     'is_primary' => (bool) $media->is_primary,
+                ])->values()->all(),
+            'videos' => $project->media
+                ->where('media_type', 'video')
+                ->map(fn ($media): array => [
+                    'id' => $media->id,
+                    'url' => $request->getSchemeAndHttpHost() . '/api/media/' . $media->id,
                 ])->values()->all(),
             'shorts' => $project->marketingReels->map(fn ($reel): array => ['id' => $reel->id, 'url' => $request->getSchemeAndHttpHost() . '/api/marketing-reels/' . $reel->id])->values()->all(),
         ])->values()->all(), 'Builder projects retrieved successfully.');
@@ -576,7 +586,11 @@ class OrganizationSearchController extends Controller
             ->where(function ($builder): void {
                 $builder
                     ->whereDoesntHave('builderProfile')
-                    ->orWhereHas('builderProfile', fn ($profile) => $profile->where('is_published', true));
+                    ->orWhereHas('builderProfile', fn ($profile) => $profile->where('is_published', true))
+                    // A builder with an approved/published property is still
+                    // discoverable even if its optional builder profile has
+                    // not been completed or published yet.
+                    ->orWhereHas('propertyListings', fn ($property) => $property->visibleToSeekers());
             });
     }
 
@@ -588,7 +602,9 @@ class OrganizationSearchController extends Controller
             return false;
         }
 
-        return !$organization->builderProfile || (bool) $organization->builderProfile->is_published;
+        return !$organization->builderProfile
+            || (bool) $organization->builderProfile->is_published
+            || $organization->propertyListings()->visibleToSeekers()->exists();
     }
 
     private function publicOrganization(?Organization $organization): bool
@@ -598,7 +614,9 @@ class OrganizationSearchController extends Controller
         }
 
         if ($organization->organizationType->capability_profile === 'builder') {
-            return !$organization->builderProfile || (bool) $organization->builderProfile->is_published;
+            return !$organization->builderProfile
+                || (bool) $organization->builderProfile->is_published
+                || $organization->propertyListings()->visibleToSeekers()->exists();
         }
 
         return true;

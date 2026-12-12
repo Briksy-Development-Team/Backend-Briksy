@@ -22,6 +22,7 @@ class Service extends Model
 
     protected $fillable = [
         'type_id',
+        'service_category_id',
         'organization_id',
         'name',
         'title',
@@ -84,6 +85,11 @@ class Service extends Model
     public function organizationType(): BelongsTo
     {
         return $this->belongsTo(OrganizationType::class, 'type_id');
+    }
+
+    public function serviceCategory(): BelongsTo
+    {
+        return $this->belongsTo(ServiceCategory::class, 'service_category_id');
     }
 
     public function organizations(): BelongsToMany

@@ -22,7 +22,7 @@ class ServiceOfferController extends Controller
 
     public function index(ServiceOfferIndexRequest $request): JsonResponse
     {
-        $query = $this->scopedQuery(ServiceOffer::query()->with(['service.organization', 'creator']), $request);
+        $query = $this->scopedQuery(ServiceOffer::query()->with(['service.organization', 'service.serviceCategory', 'creator']), $request);
         if ($search = $request->search()) {
             $query->where(function ($matches) use ($request, $search): void {
                 ApiQueryBuilder::applySearch($matches, $search, $request->searchableColumns());
@@ -39,7 +39,7 @@ class ServiceOfferController extends Controller
     public function show(Request $request, string $serviceOffer): JsonResponse
     {
         $model = $this->findOffer($request, $serviceOffer);
-        return $this->success(new ServiceOfferResource($model->load(['service.organization', 'creator'])), 'Service offer retrieved successfully.');
+        return $this->success(new ServiceOfferResource($model->load(['service.organization', 'service.serviceCategory', 'creator'])), 'Service offer retrieved successfully.');
     }
 
     public function store(ServiceOfferStoreRequest $request): JsonResponse
@@ -56,7 +56,7 @@ class ServiceOfferController extends Controller
             ...$this->offerPayload($validated),
         ]);
 
-        return $this->created(new ServiceOfferResource($offer->load(['service.organization', 'creator'])), 'Service offer created successfully.');
+        return $this->created(new ServiceOfferResource($offer->load(['service.organization', 'service.serviceCategory', 'creator'])), 'Service offer created successfully.');
     }
 
     public function update(ServiceOfferUpdateRequest $request, string $serviceOffer): JsonResponse
@@ -73,7 +73,7 @@ class ServiceOfferController extends Controller
         $model->organization_id = $service->organization_id;
         $model->save();
 
-        return $this->success(new ServiceOfferResource($model->fresh()->load(['service.organization', 'creator'])), 'Service offer updated successfully.');
+        return $this->success(new ServiceOfferResource($model->fresh()->load(['service.organization', 'service.serviceCategory', 'creator'])), 'Service offer updated successfully.');
     }
 
     public function destroy(Request $request, string $serviceOffer): JsonResponse
@@ -90,7 +90,7 @@ class ServiceOfferController extends Controller
         $this->assertPromoOfferAllowed($organization, (bool) $validated['is_active'], $model);
         $model->update(['is_active' => $validated['is_active']]);
 
-        return $this->success(new ServiceOfferResource($model->fresh()->load(['service.organization', 'creator'])), 'Service offer status updated successfully.');
+        return $this->success(new ServiceOfferResource($model->fresh()->load(['service.organization', 'service.serviceCategory', 'creator'])), 'Service offer status updated successfully.');
     }
 
     private function offerPayload(array $validated, bool $updating = false): array
@@ -108,7 +108,7 @@ class ServiceOfferController extends Controller
     private function findOffer(Request $request, string $id): ServiceOffer
     {
         return $this->scopedQuery(ServiceOffer::query(), $request)
-            ->with(['service.organization', 'creator'])
+            ->with(['service.organization', 'service.serviceCategory', 'creator'])
             ->where(fn ($query) => $query->whereKey($id)->orWhere('title', $id))
             ->firstOrFail();
     }

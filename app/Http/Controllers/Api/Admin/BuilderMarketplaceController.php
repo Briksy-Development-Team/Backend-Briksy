@@ -328,6 +328,11 @@ class BuilderMarketplaceController extends Controller
             'images' => ['nullable', 'array', 'max:50'],
         ]);
         $data['state'] = AustralianState::normalize($data['state'] ?? null);
+        if (($data['pricing_status'] ?? null) === 'contact_builder') {
+            $data['land_price'] = null;
+            $data['house_price'] = null;
+            $data['total_price'] = null;
+        }
         return $data;
     }
 

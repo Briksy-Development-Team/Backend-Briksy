@@ -198,7 +198,7 @@ class HomeDesignController extends Controller
 
     private function validated(Request $request, ?HomeDesign $design = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'reference' => ['nullable', 'string', 'max:80'],
             'slug' => ['nullable', 'string', 'max:180'],
@@ -253,10 +253,22 @@ class HomeDesignController extends Controller
             'inclusion_package_ids' => ['nullable', 'array', 'max:50'],
             'inclusion_package_ids.*' => ['uuid'],
         ]);
+        if (($data['pricing']['type'] ?? null) === 'contact_builder') {
+            $data['pricing']['base_price'] = null;
+            $data['pricing']['starting_price'] = null;
+            foreach ((array) ($data['variants'] ?? []) as &$variant) {
+                if (isset($variant['pricing']) && is_array($variant['pricing'])) {
+                    $variant['pricing']['base_price'] = null;
+                }
+            }
+            unset($variant);
+        }
+        return $data;
     }
 
     private function syncChildren(HomeDesign $design, Request $request): void
     {
+        $contactPricing = data_get($request->input('pricing'), 'type') === 'contact_builder';
         if ($request->has('variants')) {
             $keptIds = [];
             foreach ((array) $request->input('variants') as $variant) {
@@ -266,7 +278,7 @@ class HomeDesignController extends Controller
                     'reference' => $variant['reference'] ?? null,
                     'status' => $variant['status'] ?? 'active',
                     'specifications' => $variant['specifications'] ?? null,
-                    'pricing' => $variant['pricing'] ?? null,
+                    'pricing' => $contactPricing ? array_merge((array) ($variant['pricing'] ?? []), ['base_price' => null]) : ($variant['pricing'] ?? null),
                     'minimum_lot_requirements' => $variant['minimum_lot_requirements'] ?? null,
                     'floorplans' => $variant['floorplans'] ?? null,
                 ];

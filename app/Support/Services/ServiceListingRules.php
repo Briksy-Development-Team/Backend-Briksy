@@ -6,6 +6,18 @@ use Illuminate\Validation\Rule;
 
 final class ServiceListingRules
 {
+    private const AUSTRALIAN_SERVICE_AREAS = [
+        'Australia-wide',
+        'Australian Capital Territory',
+        'New South Wales',
+        'Northern Territory',
+        'Queensland',
+        'South Australia',
+        'Tasmania',
+        'Victoria',
+        'Western Australia',
+    ];
+
     public static function store(?string $ignoreServiceId = null): array
     {
         // Slugs are internal routing identifiers and are generated when omitted.
@@ -23,7 +35,7 @@ final class ServiceListingRules
             'category' => ['nullable', 'string', 'max:100'],
             'slug' => $slugRule,
             'description' => ['nullable', 'string'],
-            'service_area' => ['nullable', 'string', 'max:255'],
+            'service_area' => ['nullable', 'string', 'max:255', Rule::in(self::AUSTRALIAN_SERVICE_AREAS)],
             'service_area_geometry' => ['nullable', 'array'],
             'service_area_geometry.type' => ['nullable', 'string', 'in:Polygon'],
             'service_area_geometry.coordinates' => ['nullable', 'array'],

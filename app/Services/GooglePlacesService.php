@@ -42,7 +42,7 @@ class GooglePlacesService
                 ->timeout((int) config('services.google.places_timeout', 8))
                 ->post(self::ENDPOINT, [
                     'includedTypes' => [
-                        'school', 'preschool', 'child_care',
+                        'school', 'preschool', 'child_care_agency',
                         'primary_school', 'secondary_school',
                         'transit_station', 'train_station', 'bus_station',
                         'hospital', 'pharmacy', 'supermarket', 'restaurant',
@@ -130,7 +130,7 @@ class GooglePlacesService
 
         return match (true) {
             (bool) array_intersect($allTypes, ['school', 'primary_school', 'secondary_school', 'preschool']) => 'Schools',
-            in_array('child_care', $allTypes, true) => 'Child care',
+            (bool) array_intersect($allTypes, ['child_care_agency', 'child_care']) => 'Child care',
             (bool) array_intersect($allTypes, ['transit_station', 'train_station', 'bus_station']) => 'Transport',
             (bool) array_intersect($allTypes, ['hospital', 'pharmacy']) => 'Health',
             (bool) array_intersect($allTypes, ['supermarket', 'restaurant']) => 'Lifestyle',

@@ -11,6 +11,7 @@ use App\Models\VisitorLog;
 use App\Services\PropertyAnalyticsService;
 use App\Services\GooglePlacesService;
 use App\Support\Query\ApiQueryBuilder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
 class PropertySearchController extends Controller
@@ -20,6 +21,23 @@ class PropertySearchController extends Controller
     public function nearbyPlaces(PropertyListing $propertyListing)
     {
         abort_unless(PropertyListing::query()->visibleToSeekers()->whereKey($propertyListing->getKey())->exists(), 404);
+
+        try {
+            return $this->success($this->googlePlaces->nearbyForProperty($propertyListing), 'Nearby places retrieved successfully.');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return $this->success([], 'Nearby places are temporarily unavailable.');
+        }
+    }
+
+    public function adminNearbyPlaces(Request $request, PropertyListing $propertyListing)
+    {
+        $user = $request->user();
+        abort_unless(
+            $user && ($user->isSuperAdmin() || $user->isGlobalStaff() || $user->organization_id === $propertyListing->org_id),
+            403
+        );
 
         try {
             return $this->success($this->googlePlaces->nearbyForProperty($propertyListing), 'Nearby places retrieved successfully.');

@@ -303,6 +303,7 @@ Route::prefix('admin')->group(function (): void {
         Route::get('properties/imports/{propertyImport}', [AdminPropertyImportController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/imports/{propertyImport}/error-report', [AdminPropertyImportController::class, 'errorReport'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/{propertyListing}', [AdminPropertyController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
+        Route::get('properties/{propertyListing}/nearby-places', [PropertySearchController::class, 'adminNearbyPlaces'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
         Route::get('properties/{propertyListing}/agents', [AdminPropertyController::class, 'agents'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
         Route::put('properties/{propertyListing}/agents', [AdminPropertyController::class, 'assignAgents'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
         Route::get('properties/{propertyListing}/analytics', [PropertyAnalyticsController::class, 'admin'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
@@ -531,6 +532,7 @@ Route::prefix('super-admin')->group(function (): void {
         Route::get('properties/map', [SuperAdminPropertyController::class, 'map'])->middleware('permission:property.view');
         Route::post('properties', [SuperAdminPropertyController::class, 'store'])->middleware('permission:property.create');
         Route::get('properties/{propertyListing}', [SuperAdminPropertyController::class, 'show'])->middleware('permission:property.view');
+        Route::get('properties/{propertyListing}/nearby-places', [PropertySearchController::class, 'adminNearbyPlaces'])->middleware('permission:property.view');
         Route::get('properties/{propertyListing}/analytics', [PropertyAnalyticsController::class, 'superAdmin'])->middleware('permission:property.view');
         Route::put('properties/{propertyListing}', [SuperAdminPropertyController::class, 'update'])->middleware('permission:property.update');
         Route::delete('properties/{propertyListing}', [SuperAdminPropertyController::class, 'destroy'])->middleware('permission:property.delete');

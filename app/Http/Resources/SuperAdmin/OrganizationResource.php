@@ -62,6 +62,7 @@ class OrganizationResource extends JsonResource
             'licensed_staff_seats' => $this->licensed_staff_seats,
             'staff_count' => (int) ($this->staff_count ?? 0),
             'created_at' => $this->created_at?->toISOString(),
+            'member_since' => $this->created_at?->toISOString(),
         ];
     }
 }

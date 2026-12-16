@@ -27,6 +27,7 @@ class AdminInquiryResource extends JsonResource
             'display_id' => $this->display_id,
             'lead_source' => $this->lead_source,
             'status' => $this->status,
+            'is_urgent' => (bool) $this->is_urgent,
             'subject' => $this->subject,
             'interested_in' => collect($this->interested_in ?? [])->map(fn (string $value): string => self::INTEREST_LABELS[$value] ?? $value)->values()->all(),
             'message' => $this->message,
@@ -61,6 +62,12 @@ class AdminInquiryResource extends JsonResource
             'company_name' => $this->company_name,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
+            'notes' => $this->whenLoaded('notes', fn () => $this->notes->map(fn ($note): array => [
+                'id' => $note->id,
+                'body' => $note->body,
+                'created_at' => $note->created_at?->toISOString(),
+                'user' => $note->relationLoaded('user') && $note->user ? ($note->user->name ?? $note->user->email) : null,
+            ])->values()->all()),
         ];
     }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\Controller;
 use App\Http\Resources\Admin\AdminInquiryResource;
 use App\Models\Inquiry;
+use App\Models\InquiryNote;
 use App\Support\Query\ApiQueryBuilder;
 use App\Services\NotificationService;
 use App\Support\Business\BusinessModuleResolver;
@@ -19,7 +20,7 @@ class InquiryController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Inquiry::query()
-            ->with(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile']);
+            ->with(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile', 'notes.user']);
 
         $this->scopeToAdminOrganization($query, $request);
         if ($request->boolean('pricing_only') || str_contains($request->path(), 'pricing-inquiries')) {
@@ -57,7 +58,7 @@ class InquiryController extends Controller
 
     public function show(Request $request, Inquiry $inquiry): JsonResponse
     {
-        $inquiry->load(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile']);
+        $inquiry->load(['propertyListing.organization.organizationType', 'propertyListing.features.group', 'propertyListing.propertyType', 'organization.organizationType', 'plan', 'agentProfile', 'notes.user']);
 
         abort_unless($this->canAccessInquiry($request, $inquiry), 403);
 
@@ -93,6 +94,25 @@ class InquiryController extends Controller
             );
         }
         return $this->success(new AdminInquiryResource($inquiry->fresh()->load('plan')), 'Inquiry status updated successfully.');
+    }
+
+    public function storeNote(Request $request, Inquiry $inquiry): JsonResponse
+    {
+        abort_unless($this->canAccessInquiry($request, $inquiry), 403);
+        $data = $request->validate(['body' => ['required', 'string', 'max:10000']]);
+        $note = InquiryNote::query()->create([
+            'inquiry_id' => $inquiry->id,
+            'user_id' => $request->user()?->id,
+            'body' => trim($data['body']),
+        ]);
+
+        $note->load('user');
+        return $this->created([
+            'id' => $note->id,
+            'body' => $note->body,
+            'created_at' => $note->created_at?->toISOString(),
+            'user' => $note->user?->name ?? $note->user?->email,
+        ], 'Enquiry note added successfully.');
     }
 
     private function scopeToAdminOrganization(Builder $query, Request $request): void
@@ -170,7 +190,12 @@ class InquiryController extends Controller
         $filters = (array) $request->query('filter', []);
 
         if (!empty($filters['status'])) {
-            $query->where('status', $filters['status']);
+            $statuses = array_filter(explode(',', (string) $filters['status']));
+            $query->whereIn('status', $statuses);
+        }
+
+        if (!empty($filters['is_urgent'])) {
+            $query->where('is_urgent', filter_var($filters['is_urgent'], FILTER_VALIDATE_BOOLEAN));
         }
 
         if (!empty($filters['lead_source'])) {

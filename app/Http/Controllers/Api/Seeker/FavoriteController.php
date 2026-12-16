@@ -9,17 +9,19 @@ use App\Http\Resources\Seeker\FavoriteResource;
 use App\Models\Favorite;
 use App\Models\Organization;
 use App\Models\HomeDesign;
+use App\Models\AgentProfile;
 use App\Models\PropertyListing;
 use App\Models\Service;
 use App\Services\CollectionAssignmentService;
 use App\Services\PropertyAnalyticsService;
 use App\Services\BuilderAnalyticsService;
+use App\Services\PublicVisibilityService;
 use App\Support\Properties\PropertyWorkflow;
 use Illuminate\Http\JsonResponse;
 
 class FavoriteController extends Controller
 {
-    public function __construct(private readonly PropertyAnalyticsService $analytics, private readonly BuilderAnalyticsService $builderAnalytics) {}
+    public function __construct(private readonly PropertyAnalyticsService $analytics, private readonly BuilderAnalyticsService $builderAnalytics, private readonly PublicVisibilityService $visibility) {}
 
     public function index(FavoriteIndexRequest $request): JsonResponse
     {
@@ -47,6 +49,7 @@ class FavoriteController extends Controller
         }
 
         $favorites = $query->paginate($request->perPage())->withQueryString();
+        $favorites->setCollection($favorites->getCollection()->filter(fn (Favorite $favorite): bool => $this->isPublicFavorite($favorite))->values());
 
         return $this->paginated(
             FavoriteResource::collection($favorites),
@@ -66,9 +69,7 @@ class FavoriteController extends Controller
             default => Organization::class,
         };
         $target = $targetClass::query()->findOrFail($request->input('target_id'));
-        if ($target instanceof HomeDesign) {
-            abort_unless($target->status === PropertyWorkflow::STATUS_PUBLISHED, 404);
-        }
+        abort_unless($this->isPublicTarget($target), 404);
 
         $favorite = Favorite::withTrashed()->where([
             'user_id' => $userId,
@@ -114,9 +115,7 @@ class FavoriteController extends Controller
             default => Organization::class,
         };
         $target = $targetClass::query()->findOrFail($request->input('target_id'));
-        if ($target instanceof HomeDesign) {
-            abort_unless($target->status === PropertyWorkflow::STATUS_PUBLISHED, 404);
-        }
+        abort_unless($this->isPublicTarget($target), 404);
 
         $favorite = Favorite::withTrashed()->where([
             'user_id' => $userId,
@@ -193,5 +192,16 @@ class FavoriteController extends Controller
             null,
             'Favorite removed successfully.'
         );
+    }
+
+    private function isPublicFavorite(Favorite $favorite): bool
+    {
+        $target = $favorite->favoritable;
+        return $target !== null && $this->isPublicTarget($target);
+    }
+
+    private function isPublicTarget(object $target): bool
+    {
+        return $this->visibility->target($target);
     }
 }

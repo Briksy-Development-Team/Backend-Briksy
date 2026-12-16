@@ -25,11 +25,17 @@ class EnsureOrganizationSubscriptionAccess
             return $next($request);
         }
 
+        // Expired organisations retain read-only access to existing data,
+        // exports, invoices, and statements. Writes remain blocked.
+        if (in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+            return $next($request);
+        }
+
         return response()->json([
             'success' => false,
-            'code' => 'subscription_required',
-            'message' => 'Your free trial has ended. Please subscribe to continue.',
-        ], 402);
+            'code' => 'subscription_read_only',
+            'message' => 'Your subscription has ended. Renew your plan to make changes.',
+        ], 403);
     }
 
     private function isExempt(Request $request): bool

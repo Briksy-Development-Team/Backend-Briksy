@@ -46,6 +46,7 @@ class AgentProfileRequest extends FormRequest
             'languages' => ['nullable', 'array'],
             'professional_email' => ['nullable', 'email', 'max:255'],
             'professional_phone' => ['nullable', 'string', 'max:50', new AustralianMobile],
+            'google_reviews_url' => ['nullable', 'url', 'max:1000'],
             'social_links' => ['nullable', 'array'],
             'photo_url' => ['nullable', 'url', 'max:1000'],
             'cover_image_url' => ['nullable', 'url', 'max:1000'],

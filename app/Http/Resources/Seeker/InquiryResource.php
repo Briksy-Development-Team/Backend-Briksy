@@ -59,6 +59,7 @@ class InquiryResource extends JsonResource
             'display_id' => $this->display_id,
             'lead_source' => $this->lead_source,
             'status' => $this->status,
+            'is_urgent' => (bool) $this->is_urgent,
             'email_delivery' => [
                 'status' => $this->email_delivery_status,
                 'recipient' => $this->email_recipient,

@@ -339,7 +339,29 @@ class ServiceController extends Controller
             $payload['type_id'] = $request->user()?->organization?->type_id ?? $service?->type_id;
         }
 
+        $this->assertOrganizationServiceCategory($request, $payload['organization_id'] ?? null, $category);
+
         return $payload;
+    }
+
+    private function assertOrganizationServiceCategory(Request $request, ?string $organizationId, ?ServiceCategory $category): void
+    {
+        if ($request->user()?->isSuperAdmin() || $request->user()?->isGlobalStaff()) {
+            return;
+        }
+
+        if (!$organizationId || !$category) {
+            return;
+        }
+
+        $organization = Organization::query()->with('organizationType')->find($organizationId);
+        if (!in_array($organization?->organizationType?->slug, ['trades-professionals', 'solo-traders'], true)) {
+            return;
+        }
+
+        if ($organization->service_category_id && $organization->service_category_id !== $category->id) {
+            abort(422, sprintf('This business is registered for %s services and cannot add %s services.', $organization->serviceCategory?->name ?? 'its selected category', $category->name));
+        }
     }
 
     private function resolveServiceCategory(Request $request, ?Service $service = null): ?ServiceCategory

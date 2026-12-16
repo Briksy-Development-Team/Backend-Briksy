@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Storage is served only through authorization-aware API controllers.
+    # This prevents the public symlink from bypassing parent-record visibility.
+    RewriteRule ^storage(?:/|$) - [R=404,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

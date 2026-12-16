@@ -2,8 +2,10 @@
 
 namespace App\Http\Resources\SuperAdmin;
 
+use App\Http\Resources\MarketingReelResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 class ServiceResource extends JsonResource
 {
@@ -58,6 +60,7 @@ class ServiceResource extends JsonResource
                     'is_primary' => (bool) $media->is_primary,
                     'sort_order' => (int) $media->sort_order,
                 ])->values()->all()),
+            'shorts' => $this->whenLoaded('marketingReels', fn (): array => MarketingReelResource::collection($this->marketingReels)->resolve()),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
             'timeline_events' => $this->whenLoaded('activityLogs', fn (): array => $this->activityLogs->map(fn ($log): array => [
@@ -76,6 +79,13 @@ class ServiceResource extends JsonResource
             return $url;
         }
 
-        return rtrim($request->getSchemeAndHttpHost(), '/').'/api/service-media/'.$id;
+        return URL::temporarySignedRoute(
+            'service-media.show',
+            now()->addHours(24),
+            [
+                'serviceMedia' => $id,
+                'context' => 'admin',
+            ],
+        );
     }
 }

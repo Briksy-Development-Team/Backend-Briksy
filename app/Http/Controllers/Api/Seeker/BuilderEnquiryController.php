@@ -49,6 +49,7 @@ class BuilderEnquiryController extends Controller
             'budget' => ['nullable', 'string', 'max:100'],
             'timeline' => ['nullable', 'string', 'max:100'],
             'message' => ['nullable', 'string', 'max:10000'],
+            'is_urgent' => ['sometimes', 'boolean'],
             'preferences' => ['nullable', 'array'],
             'selection_snapshot' => ['nullable', 'array'],
         ]);

@@ -154,8 +154,6 @@ class PropertyListingResource extends JsonResource
                 return $this->creator ? [
                     'id' => $this->creator->id,
                     'name' => $this->creator->display_name ?: $this->creator->name,
-                    'email' => $this->creator->email,
-                    'mobile_number' => $this->creator->mobile_number,
                 ] : null;
             }),
             'media' => $this->whenLoaded('media', function () use ($request, $visibleMedia): array {

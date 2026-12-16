@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -32,6 +33,7 @@ class Inquiry extends Model
         'seeker_email',
         'seeker_phone',
         'status',
+        'is_urgent',
         'email_delivery_status',
         'email_delivery_error',
         'email_recipient',
@@ -40,7 +42,7 @@ class Inquiry extends Model
 
     protected function casts(): array
     {
-        return ['email_sent_at' => 'datetime', 'interested_in' => 'array'];
+        return ['email_sent_at' => 'datetime', 'interested_in' => 'array', 'is_urgent' => 'boolean'];
     }
 
     public function getDisplayIdAttribute(): string
@@ -88,6 +90,11 @@ class Inquiry extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(SubscriptionPlan::class, 'plan_id');
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(InquiryNote::class)->latest();
     }
 
     public function checkoutInvitations()

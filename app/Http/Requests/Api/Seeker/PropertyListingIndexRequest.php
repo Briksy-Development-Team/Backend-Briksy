@@ -33,6 +33,7 @@ class PropertyListingIndexRequest extends ApiIndexRequest
             'suburb' => ['nullable', 'string', 'max:100'],
             'postcode' => ['nullable', 'string', 'max:10'],
             'organization_slug' => ['nullable', 'string', 'max:100'],
+            'agent_profile_id' => ['nullable', 'uuid', 'exists:agent_profiles,id'],
             'organization_type' => ['nullable', 'string', 'max:100'],
             'service_slug' => ['nullable', 'string', 'max:100'],
             'verified_only' => ['nullable', 'boolean'],

@@ -43,7 +43,7 @@ class PublicMediaRouteTest extends TestCase
             'org_id' => $organization->id,
             'creator_id' => $user->id,
             'title' => 'Bondi Beach',
-            'status' => 'Draft',
+            'status' => 'Published',
             'latitude' => -33.8948977,
             'longitude' => 151.2735455,
             'suburb' => 'Bondi',
@@ -96,7 +96,7 @@ class PublicMediaRouteTest extends TestCase
             'org_id' => $organization->id,
             'creator_id' => $user->id,
             'title' => 'Bondi Beach',
-            'status' => 'Draft',
+            'status' => 'Published',
             'latitude' => -33.8948977,
             'longitude' => 151.2735455,
             'suburb' => 'Bondi',
@@ -125,5 +125,30 @@ class PublicMediaRouteTest extends TestCase
         $this->assertSoftDeleted('property_listing_media', [
             'id' => $media->id,
         ]);
+    }
+
+    public function test_private_property_media_is_not_publicly_served(): void
+    {
+        Storage::fake('public');
+        $type = OrganizationType::query()->create(['name' => 'Company', 'slug' => 'company', 'is_active' => true]);
+        $organization = Organization::query()->create(['type_id' => $type->id, 'name' => 'Private Org', 'slug' => 'private-org']);
+        $user = User::query()->create(['name' => 'Owner', 'email' => 'owner@example.com', 'password_hash' => 'password123', 'organization_id' => $organization->id]);
+        $property = PropertyListing::query()->create(['org_id' => $organization->id, 'creator_id' => $user->id, 'title' => 'Private', 'status' => 'Draft']);
+        $media = Media::query()->create(['property_listing_id' => $property->id, 'file_url' => 'storage/private.jpg', 'media_type' => 'image']);
+        Storage::disk('public')->put('private.jpg', 'private');
+
+        $this->get("/api/media/{$media->id}")->assertNotFound();
+    }
+
+    public function test_generic_public_media_route_does_not_serve_internal_documents(): void
+    {
+        Storage::fake('public');
+        $type = OrganizationType::query()->create(['name' => 'Builder', 'slug' => 'builder', 'is_active' => true, 'capability_profile' => 'builder']);
+        $organization = Organization::query()->create(['type_id' => $type->id, 'name' => 'Builder', 'slug' => 'builder']);
+        $profile = \App\Models\BuilderProfile::query()->create(['organization_id' => $organization->id, 'is_published' => true]);
+        $media = Media::query()->create(['builder_profile_id' => $profile->id, 'file_url' => 'storage/internal.pdf', 'media_type' => 'document', 'document_category' => 'general']);
+        Storage::disk('public')->put('internal.pdf', 'private');
+
+        $this->get("/api/media/{$media->id}")->assertNotFound();
     }
 }

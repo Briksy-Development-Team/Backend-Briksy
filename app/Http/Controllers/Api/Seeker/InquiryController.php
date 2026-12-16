@@ -82,6 +82,7 @@ class InquiryController extends Controller
             'seeker_email' => $request->input('seeker_email') ?? $authUser?->email,
             'seeker_phone' => $request->input('seeker_phone'),
             'status' => 'new',
+            'is_urgent' => (bool) $request->boolean('is_urgent'),
         ];
 
         if (Schema::hasColumn('inquiries', 'lead_source')) {
@@ -158,12 +159,12 @@ class InquiryController extends Controller
                 $inquiry->organization_id,
                 $notifications->buildPayload(
                     'property_interest',
-                    'New property enquiry received',
-                    sprintf('%s submitted an enquiry: %s.', $inquiry->seeker_name, $inquiry->subject),
+                    $inquiry->is_urgent ? 'Urgent enquiry received' : 'New property enquiry received',
+                    sprintf('%s submitted %s enquiry: %s.', $inquiry->seeker_name, $inquiry->is_urgent ? 'an urgent' : 'an', $inquiry->subject),
                     Inquiry::class,
                     $inquiry->id,
                     '/admin/inquiries/' . $inquiry->id,
-                    'normal',
+                    $inquiry->is_urgent ? 'high' : 'normal',
                     $authUser?->id,
                     $inquiry->organization_id,
                 ),

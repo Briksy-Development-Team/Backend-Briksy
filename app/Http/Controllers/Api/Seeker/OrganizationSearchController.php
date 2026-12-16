@@ -272,8 +272,6 @@ class OrganizationSearchController extends Controller
             'creator' => $builderProject->creator ? [
                 'id' => $builderProject->creator->id,
                 'name' => $builderProject->creator->display_name ?: $builderProject->creator->name,
-                'email' => $builderProject->creator->email,
-                'mobile_number' => $builderProject->creator->mobile_number,
             ] : null,
         ], 'Builder project retrieved successfully.');
     }

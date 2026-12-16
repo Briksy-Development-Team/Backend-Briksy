@@ -80,9 +80,9 @@ class BuilderMarketplaceController extends Controller
             ->latest();
         return response()->streamDownload(function () use ($query): void {
             $output = fopen('php://output', 'w');
-            fputcsv($output, ['created_at', 'organisation', 'name', 'email', 'mobile_number', 'enquiry_type', 'status', 'home_design', 'display_home', 'house_land_package', 'land_status', 'budget', 'timeline', 'message']);
+            fputcsv($output, ['created_at', 'organisation', 'name', 'email', 'mobile_number', 'enquiry_type', 'is_urgent', 'status', 'home_design', 'display_home', 'house_land_package', 'land_status', 'budget', 'timeline', 'message']);
             foreach ($query->cursor() as $enquiry) {
-                fputcsv($output, [$enquiry->created_at, $enquiry->organization?->name, $enquiry->name, $enquiry->email, $enquiry->mobile_number, $enquiry->enquiry_type, $enquiry->status, $enquiry->homeDesign?->name, $enquiry->displayHome?->name, $enquiry->houseLandPackage?->name, $enquiry->land_status, $enquiry->budget, $enquiry->timeline, $enquiry->message]);
+                fputcsv($output, [$enquiry->created_at, $enquiry->organization?->name, $enquiry->name, $enquiry->email, $enquiry->mobile_number, $enquiry->enquiry_type, $enquiry->is_urgent ? 'yes' : 'no', $enquiry->status, $enquiry->homeDesign?->name, $enquiry->displayHome?->name, $enquiry->houseLandPackage?->name, $enquiry->land_status, $enquiry->budget, $enquiry->timeline, $enquiry->message]);
             }
             fclose($output);
         }, 'builder-enquiries-' . now()->format('Y-m-d') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
@@ -199,6 +199,7 @@ class BuilderMarketplaceController extends Controller
 
     private function applyEnquiryFilters($query, Request $request): void
     {
+        if ($request->boolean('urgent')) $query->where('is_urgent', true);
         if ($request->filled('status')) $query->whereIn('status', array_filter(explode(',', $request->string('status')->toString()), fn ($value) => in_array($value, ['new', 'contacted', 'consultation_scheduled', 'quotation_in_progress', 'quotation_provided', 'qualified', 'converted', 'closed', 'lost'], true)));
         if ($request->filled('enquiry_type')) $query->where('enquiry_type', $request->string('enquiry_type')->toString());
         if ($request->filled('search')) {

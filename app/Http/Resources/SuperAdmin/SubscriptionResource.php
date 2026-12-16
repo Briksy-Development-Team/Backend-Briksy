@@ -16,6 +16,7 @@ class SubscriptionResource extends JsonResource
                 'id' => $this->organization->id,
                 'name' => $this->organization->name,
                 'slug' => $this->organization->slug,
+                'member_since' => $this->organization->created_at?->toISOString(),
                 'type' => $this->organization->relationLoaded('organizationType') && $this->organization->organizationType ? [
                     'name' => $this->organization->organizationType->name,
                     'slug' => $this->organization->organizationType->slug,

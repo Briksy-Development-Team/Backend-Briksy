@@ -9,12 +9,26 @@ use App\Models\PropertyListing;
 use App\Models\SubscriptionAddon;
 use App\Models\VisitorLog;
 use App\Services\PropertyAnalyticsService;
+use App\Services\GooglePlacesService;
 use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Support\Facades\Schema;
 
 class PropertySearchController extends Controller
 {
-    public function __construct(private readonly PropertyAnalyticsService $analytics) {}
+    public function __construct(private readonly PropertyAnalyticsService $analytics, private readonly GooglePlacesService $googlePlaces) {}
+
+    public function nearbyPlaces(PropertyListing $propertyListing)
+    {
+        abort_unless(PropertyListing::query()->visibleToSeekers()->whereKey($propertyListing->getKey())->exists(), 404);
+
+        try {
+            return $this->success($this->googlePlaces->nearbyForProperty($propertyListing), 'Nearby places retrieved successfully.');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return $this->success([], 'Nearby places are temporarily unavailable.');
+        }
+    }
 
     public function index(PropertyListingIndexRequest $request)
     {
@@ -88,6 +102,10 @@ class PropertySearchController extends Controller
 
         if ($request->filled('organization_id')) {
             $query->where('org_id', $request->string('organization_id')->toString());
+        }
+
+        if ($request->filled('agent_profile_id')) {
+            $query->whereHas('agentProfiles', fn ($agentQuery) => $agentQuery->whereKey($request->string('agent_profile_id')->toString()));
         }
 
         if ($request->filled('organization_type')) {

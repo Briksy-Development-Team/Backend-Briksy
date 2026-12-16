@@ -6,6 +6,7 @@ use App\Http\Requests\StoreMediaRequest;
 use App\Http\Requests\UpdateMediaRequest;
 use App\Models\Media;
 use App\Models\HomeDesign;
+use App\Services\PublicVisibilityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -38,8 +39,10 @@ class MediaController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Request $request, Media $media)
+    public function show(Request $request, Media $media, PublicVisibilityService $visibility)
     {
+        abort_unless($visibility->media($media), 404);
+
         $path = $media->file_url;
 
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {

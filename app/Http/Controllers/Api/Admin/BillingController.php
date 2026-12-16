@@ -471,6 +471,7 @@ class BillingController extends Controller
                     'period_end' => isset($invoice->period_end) ? Carbon::createFromTimestamp($invoice->period_end)->toISOString() : null,
                     'invoice_pdf' => $invoice->invoice_pdf,
                     'hosted_invoice_url' => $invoice->hosted_invoice_url,
+                    'member_since' => $organization->created_at?->toISOString(),
                 ])->values()->all(),
             ], 'Invoice history retrieved successfully.');
         } catch (\Throwable $exception) {

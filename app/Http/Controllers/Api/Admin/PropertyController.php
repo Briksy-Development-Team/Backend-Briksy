@@ -9,6 +9,7 @@ use App\Http\Requests\Api\Admin\PropertyListingUpdateRequest;
 use App\Http\Resources\Admin\AdminPropertyListingResource;
 use App\Models\ActivityLog;
 use App\Models\Media;
+use App\Models\AgentProfile;
 use App\Models\PropertyListing;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\NotificationService;
@@ -81,6 +82,8 @@ class PropertyController extends Controller
 
         $propertyListing->load([
             'organization.organizationType',
+            'agentProfiles.user',
+            'agentProfiles.organization',
             'creator',
             'media',
             'marketingReels',
@@ -95,6 +98,41 @@ class PropertyController extends Controller
         return $this->success(
             new AdminPropertyListingResource($propertyListing),
             'Property listing retrieved successfully.'
+        );
+    }
+
+    public function agents(Request $request, PropertyListing $propertyListing): JsonResponse
+    {
+        abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
+
+        return $this->success(
+            $propertyListing->agentProfiles()->with(['user', 'organization'])->get(),
+            'Property agents retrieved successfully.'
+        );
+    }
+
+    public function assignAgents(Request $request, PropertyListing $propertyListing): JsonResponse
+    {
+        abort_unless($request->user()?->hasRole('admin'), 403);
+        abort_unless($this->isInAdminOrganization($request, $propertyListing), 403);
+
+        $data = $request->validate([
+            'agent_profile_ids' => ['array'],
+            'agent_profile_ids.*' => ['uuid', 'distinct'],
+        ]);
+        $ids = $data['agent_profile_ids'] ?? [];
+        $validIds = AgentProfile::query()
+            ->where('organization_id', $propertyListing->org_id)
+            ->whereIn('id', $ids)
+            ->pluck('id')
+            ->all();
+
+        abort_unless(count($validIds) === count($ids), 422, 'Every selected agent must belong to this organisation.');
+        $propertyListing->agentProfiles()->sync($validIds);
+
+        return $this->success(
+            $propertyListing->agentProfiles()->with(['user', 'organization'])->get(),
+            'Property agent assignments updated.'
         );
     }
 

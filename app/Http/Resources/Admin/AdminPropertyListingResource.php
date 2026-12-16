@@ -183,6 +183,17 @@ class AdminPropertyListingResource extends JsonResource
                     'is_verified' => (bool) $this->organization?->is_verified,
                 ];
             }),
+            'agents' => $this->whenLoaded('agentProfiles', fn (): array => $this->agentProfiles
+                ->map(fn ($agent): array => [
+                    'id' => $agent->id,
+                    'slug' => $agent->slug,
+                    'name' => $agent->display_name ?: $agent->user?->display_name ?: $agent->user?->name,
+                    'designation' => $agent->designation,
+                    'email' => $agent->professional_email ?: $agent->user?->email,
+                    'phone' => $agent->professional_phone,
+                    'status' => $agent->status,
+                    'is_visible' => (bool) $agent->is_visible,
+                ])->values()->all()),
             'floorplan' => $this->whenLoaded('media', function () use ($request): ?array {
                 $floorplan = $this->media->firstWhere('media_type', 'floorplan');
                 return $floorplan ? ['id' => $floorplan->id, 'url' => $this->normalizeMediaUrl($request, $floorplan->file_url, (string) $floorplan->id)] : null;

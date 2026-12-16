@@ -51,6 +51,7 @@ class OrganizationUpdateRequest extends FormRequest
             'licensed_staff_seats' => ['nullable', 'integer', 'min:0'],
             'description' => ['nullable', 'string', 'max:1500'],
             'website' => ['nullable', 'url', 'max:500'],
+            'google_reviews_url' => ['nullable', 'url', 'max:1000'],
             'social_links' => ['nullable', 'array'],
             'social_links.*' => ['nullable', 'url', 'max:500'],
             'service_areas' => ['nullable', 'array', 'max:50'],

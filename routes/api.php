@@ -122,6 +122,7 @@ Route::prefix('seeker')->group(function (): void {
     Route::get('home/reels', HomeReelController::class);
 
     Route::get('properties', [PropertySearchController::class, 'index']);
+    Route::get('properties/{propertyListing}/nearby-places', [PropertySearchController::class, 'nearbyPlaces']);
     Route::get('properties/{propertyListing}', [PropertySearchController::class, 'show']);
     Route::post('properties/{propertyListing}/analytics/events', [PropertyAnalyticsController::class, 'track']);
 
@@ -172,6 +173,7 @@ Route::prefix('seeker')->group(function (): void {
         Route::delete('collections/{collection}/items/{type}/{target}', [CollectionController::class, 'removeItem']);
 
         Route::get('reviews', [ReviewController::class, 'index']);
+        Route::get('reviews/eligibility', [ReviewController::class, 'eligibility']);
         Route::post('reviews', [ReviewController::class, 'store']);
 
         Route::get('inquiries', [InquiryController::class, 'index']);
@@ -237,6 +239,7 @@ Route::prefix('admin')->group(function (): void {
 
         Route::get('inquiries', [AdminInquiryController::class, 'index'])->middleware('module:inquiry_management');
         Route::get('inquiries/{inquiry}', [AdminInquiryController::class, 'show'])->middleware('module:inquiry_management');
+        Route::post('inquiries/{inquiry}/notes', [AdminInquiryController::class, 'storeNote'])->middleware('module:inquiry_management');
 
         Route::get('orders', [AdminOrderController::class, 'index'])->middleware('permission:order.view');
         Route::post('orders', [AdminOrderController::class, 'store'])->middleware('permission:order.create');
@@ -281,7 +284,7 @@ Route::prefix('admin')->group(function (): void {
         Route::put('seekers/{user}', [AdminSeekerController::class, 'update'])->middleware('permission:user.update');
 
         Route::get('businesses', [AdminOrganizationController::class, 'index'])->middleware('permission:company.view');
-        Route::get('businesses/current', [AdminOrganizationController::class, 'current'])->middleware('permission:settings.view|company.view');
+        Route::get('businesses/current', [AdminOrganizationController::class, 'current'])->middleware('permission:settings.view|company.view|service.view');
         Route::get('businesses/{organization}', [AdminOrganizationController::class, 'show'])->middleware('permission:company.view');
         Route::put('businesses/{organization}', [AdminOrganizationController::class, 'update'])->middleware('permission:settings.update|company.update');
         Route::post('businesses/{organization}/media', [AdminOrganizationController::class, 'uploadMedia'])->middleware('permission:settings.update|company.update');
@@ -300,6 +303,8 @@ Route::prefix('admin')->group(function (): void {
         Route::get('properties/imports/{propertyImport}', [AdminPropertyImportController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/imports/{propertyImport}/error-report', [AdminPropertyImportController::class, 'errorReport'])->middleware(['module:property_management|builder_management', 'permission:property.create']);
         Route::get('properties/{propertyListing}', [AdminPropertyController::class, 'show'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
+        Route::get('properties/{propertyListing}/agents', [AdminPropertyController::class, 'agents'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
+        Route::put('properties/{propertyListing}/agents', [AdminPropertyController::class, 'assignAgents'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
         Route::get('properties/{propertyListing}/analytics', [PropertyAnalyticsController::class, 'admin'])->middleware(['module:property_management|builder_management', 'permission:property.view']);
         Route::put('properties/{propertyListing}', [AdminPropertyController::class, 'update'])->middleware(['module:property_management|builder_management', 'permission:property.update']);
         Route::delete('properties/{propertyListing}', [AdminPropertyController::class, 'destroy'])->middleware(['module:property_management|builder_management', 'permission:property.delete']);
@@ -598,8 +603,10 @@ Route::prefix('super-admin')->group(function (): void {
 
         Route::get('inquiries', [AdminInquiryController::class, 'index']);
         Route::get('inquiries/{inquiry}', [AdminInquiryController::class, 'show']);
+        Route::post('inquiries/{inquiry}/notes', [AdminInquiryController::class, 'storeNote']);
         Route::get('pricing-inquiries', [AdminInquiryController::class, 'index']);
         Route::get('pricing-inquiries/{inquiry}', [AdminInquiryController::class, 'show']);
+        Route::post('pricing-inquiries/{inquiry}/notes', [AdminInquiryController::class, 'storeNote']);
         Route::patch('inquiries/{inquiry}/status', [AdminInquiryController::class, 'updateStatus'])->middleware('permission:plan.update');
         Route::post('inquiries/{inquiry}/checkout-link', [SuperAdminCheckoutInvitationController::class, 'store'])->middleware('permission:plan.update');
         Route::get('checkout-invitations/{checkoutInvitation}', [SuperAdminCheckoutInvitationController::class, 'show'])->middleware('permission:plan.view');

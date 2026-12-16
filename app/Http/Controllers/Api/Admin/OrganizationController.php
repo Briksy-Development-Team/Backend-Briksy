@@ -37,7 +37,7 @@ class OrganizationController extends Controller
 
         $query = Organization::query()
             ->whereKey($organizationId)
-            ->with(['organizationType', 'marketingReels'])
+            ->with(['organizationType', 'serviceCategory', 'marketingReels'])
             ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         ApiQueryBuilder::applySearch( 
@@ -100,7 +100,7 @@ class OrganizationController extends Controller
         }
 
         $organization = Organization::query()
-            ->with(['organizationType', 'marketingReels'])
+            ->with(['organizationType', 'serviceCategory', 'marketingReels'])
             ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))])
             ->findOrFail($organizationId);
 
@@ -116,7 +116,7 @@ class OrganizationController extends Controller
 
         abort_unless($organizationId && $organization->id === $organizationId, 403);
 
-        $organization->loadMissing(['organizationType', 'marketingReels']);
+        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels']);
         $organization->loadCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         return $this->success( 
@@ -133,7 +133,7 @@ class OrganizationController extends Controller
 
         $validated = $request->validated();
 
-        $organization->loadMissing(['organizationType', 'marketingReels']);
+        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels']);
         if ($organization->organizationType?->isAgentType()) {
             $entitlements = $this->planCapabilities->resolved($request->user());
             $areas = $validated['service_areas'] ?? null;
@@ -170,7 +170,7 @@ class OrganizationController extends Controller
 
         $organization->fill($validated);
         $organization->save();
-        $organization->loadMissing(['organizationType', 'marketingReels']);
+        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels']);
 
         $this->webhookDispatcher->dispatch(
             'company.updated',

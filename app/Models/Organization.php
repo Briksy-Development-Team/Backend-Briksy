@@ -47,6 +47,7 @@ class Organization extends Model
         'longitude',
         'plan_id',
         'type_id',
+        'service_category_id',
         'ranking_priority',
         'avg_org_rating',
         'stripe_customer_id',
@@ -61,6 +62,7 @@ class Organization extends Model
         'description',
         'website',
         'social_links',
+        'google_reviews_url',
         'service_areas',
         'opening_hours',
         'intro_video_url',
@@ -173,6 +175,11 @@ class Organization extends Model
     public function organizationType(): BelongsTo
     {
         return $this->belongsTo(OrganizationType::class, 'type_id');
+    }
+
+    public function serviceCategory(): BelongsTo
+    {
+        return $this->belongsTo(ServiceCategory::class, 'service_category_id');
     }
 
     public function plan(): BelongsTo

@@ -8,12 +8,22 @@ use App\Models\Service;
 use App\Models\HomeDesign;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use App\Services\PublicVisibilityService;
 
 class FavoriteResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
         $favoritable = $this->favoritable;
+
+        if (!$favoritable || !app(PublicVisibilityService::class)->target($favoritable)) {
+            return [
+                'id' => $this->id,
+                'type' => null,
+                'target' => null,
+                'created_at' => $this->created_at?->toISOString(),
+            ];
+        }
 
         if ($favoritable instanceof PropertyListing) {
             $favoritable->loadMissing(['organization.organizationType', 'propertyType', 'media', 'features.group']);

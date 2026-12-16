@@ -14,12 +14,15 @@ use App\Models\Organization;
 use App\Models\PropertyListing;
 use App\Models\Service;
 use App\Services\CollectionAssignmentService;
+use App\Services\PublicVisibilityService;
 use App\Http\Requests\Api\Seeker\CollectionItemRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
 
 class CollectionController extends Controller
 {
+    public function __construct(private readonly PublicVisibilityService $visibility) {}
+
     public function index(CollectionAssignmentService $collectionAssignmentService): JsonResponse
     {
         $userId = request()->user()->id;
@@ -30,9 +33,9 @@ class CollectionController extends Controller
 
         $query = Collection::query()
             ->where('user_id', $userId)
-            ->withCount(['items', 'properties'])
+            ->withCount(['items' => fn ($itemsQuery) => $this->applyVisibleItemQuery($itemsQuery), 'properties' => fn ($propertiesQuery) => $propertiesQuery->visibleToSeekers()])
             ->when($propertyId, fn ($collectionQuery) => $collectionQuery->withExists([
-                'properties as contains_property' => fn ($propertyQuery) => $propertyQuery->whereKey($propertyId),
+                    'properties as contains_property' => fn ($propertyQuery) => $propertyQuery->visibleToSeekers()->whereKey($propertyId),
             ]))
             ->when($targetType && $targetId, fn ($collectionQuery) => $collectionQuery->withExists([
                 'items as contains_item' => fn ($itemQuery) => $itemQuery
@@ -144,6 +147,7 @@ class CollectionController extends Controller
         $this->owned($collection);
 
         $items = $collection->items()
+            ->where(fn ($itemsQuery) => $this->applyVisibleItemQuery($itemsQuery))
             ->with(['collectable' => function ($morphQuery): void {
                 $morphQuery->morphWith([
                     PropertyListing::class => ['organization.organizationType', 'propertyType', 'media', 'features.group'],
@@ -188,9 +192,7 @@ class CollectionController extends Controller
         }
         $target = $targetQuery->findOrFail($request->validated('target_id'));
 
-        if ($target instanceof Service && ! $target->is_active) {
-            abort(404);
-        }
+        abort_unless($this->visibility->target($target), 404);
 
         $collection->items()->firstOrCreate([
             'collectable_type' => $targetClass,
@@ -224,5 +226,45 @@ class CollectionController extends Controller
     private function owned(Collection $collection): void
     {
         abort_unless($collection->user_id === request()->user()->id, 404);
+    }
+
+    private function applyVisibleItemQuery($query): void
+    {
+        $query->where(function ($itemsQuery): void {
+            $itemsQuery
+                ->where(function ($item): void {
+                    $item->where('collectable_type', PropertyListing::class)->whereExists(function ($property): void {
+                        $property->selectRaw('1')->from('property_listings')
+                            ->whereColumn('property_listings.id', 'collection_items.collectable_id')
+                            ->whereNull('property_listings.deleted_at')
+                            ->whereIn('property_listings.status', ['Published', 'Approved']);
+                    });
+                })
+                ->orWhere(function ($item): void {
+                    $item->where('collectable_type', Service::class)->whereExists(function ($service): void {
+                        $service->selectRaw('1')->from('services')
+                            ->whereColumn('services.id', 'collection_items.collectable_id')
+                            ->whereNull('services.deleted_at')
+                            ->where('services.is_active', true)
+                            ->whereExists(function ($organization): void {
+                                $organization->selectRaw('1')->from('organizations')
+                                    ->join('organization_types', 'organization_types.id', '=', 'organizations.type_id')
+                                    ->whereColumn('organizations.id', 'services.organization_id')
+                                    ->whereNull('organizations.deleted_at')
+                                    ->where('organizations.is_verified', true)
+                                    ->where('organization_types.is_active', true);
+                            });
+                    });
+                })
+                ->orWhere(function ($item): void {
+                    $item->where('collectable_type', Organization::class)->whereExists(function ($organization): void {
+                        $organization->selectRaw('1')->from('organizations')
+                            ->join('organization_types', 'organization_types.id', '=', 'organizations.type_id')
+                            ->whereColumn('organizations.id', 'collection_items.collectable_id')
+                            ->whereNull('organizations.deleted_at')
+                            ->where('organization_types.is_active', true);
+                    });
+                });
+        });
     }
 }

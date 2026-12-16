@@ -20,6 +20,7 @@ class StoreInquiryRequest extends FormRequest
             'agent_profile_id' => ['nullable', 'uuid', 'exists:agent_profiles,id'],
             'lead_source' => ['nullable', 'string', 'max:80'],
             'subject' => ['required', 'string', 'max:150'],
+            'is_urgent' => ['sometimes', 'boolean'],
             'interested_in' => ['nullable', 'array'],
             'interested_in.*' => ['string', 'in:inspection,property_information,price_sale_information,contract_section_32,making_an_offer,other'],
             'message' => ['nullable', 'string', 'max:5000'],

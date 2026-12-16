@@ -49,6 +49,11 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect' => env('GOOGLE_REDIRECT_URI'),
+        // Keep the server-side name preferred, while supporting the existing
+        // shared frontend environment variable during the migration.
+        'maps_api_key' => env('GOOGLE_MAPS_API_KEY', env('VITE_GOOGLE_MAPS_API_KEY')),
+        'places_timeout' => env('GOOGLE_PLACES_TIMEOUT', 8),
+        'places_radius' => env('GOOGLE_PLACES_RADIUS', 3000),
     ],
 
     'facebook' => [

@@ -33,6 +33,7 @@ class AgentProfileResource extends JsonResource
             'languages' => $this->languages ?? [],
             'professional_email' => $this->professional_email,
             'professional_phone' => $this->professional_phone,
+            'google_reviews_url' => $this->google_reviews_url,
             'social_links' => $this->social_links ?? [],
             'photo_url' => $this->photo_url ?: $this->mediaUrl($request, $this->media?->firstWhere('media_type', 'agent_photo')),
             'cover_image_url' => $this->cover_image_url ?: $this->mediaUrl($request, $this->media?->firstWhere('media_type', 'agent_cover')),

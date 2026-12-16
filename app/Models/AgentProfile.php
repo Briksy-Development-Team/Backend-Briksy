@@ -21,7 +21,7 @@ class AgentProfile extends Model
         'organization_id', 'user_id', 'agent_type_id', 'slug', 'display_name', 'designation',
         'tagline', 'short_introduction', 'biography', 'years_experience', 'experience_total_months', 'licence_number',
         'licence_state', 'qualifications', 'specialisations', 'service_areas', 'languages',
-        'professional_email', 'professional_phone', 'website', 'social_links', 'photo_url',
+        'professional_email', 'professional_phone', 'website', 'google_reviews_url', 'social_links', 'photo_url',
         'cover_image_url', 'status', 'is_visible', 'submitted_at', 'published_at',
     ];
 

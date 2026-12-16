@@ -8,6 +8,7 @@ use App\Models\Organization;
 use App\Services\MarketingReelService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use App\Services\PublicVisibilityService;
 
 class MarketingReelController extends Controller
 {
@@ -33,20 +34,18 @@ class MarketingReelController extends Controller
         return $this->created(['items' => MarketingReelResource::collection($items)->resolve()], 'Marketing reels uploaded successfully.');
     }
 
-    public function show(MarketingReel $marketingReel)
+    public function show(MarketingReel $marketingReel, PublicVisibilityService $visibility)
     {
-        $model = $marketingReel->model;
-        $visible = $model instanceof \App\Models\PropertyListing
-            ? in_array($model->status, ['Published', 'Approved'], true)
-            : ($model instanceof \App\Models\BuilderProject ? in_array($model->status, ['published', 'approved', 'Published', 'Approved'], true) : true);
-        abort_unless($visible, 404);
+        abort_unless($visibility->reel($marketingReel), 404);
         $path = preg_replace('#^storage/#', '', ltrim((string) $marketingReel->file_url, '/')) ?? '';
         abort_unless($path !== '' && Storage::disk('public')->exists($path), 404);
         return response()->file(Storage::disk('public')->path($path), ['Cache-Control' => 'public, max-age=86400']);
     }
 
-    public function thumbnail(MarketingReel $marketingReel)
+    public function thumbnail(MarketingReel $marketingReel, PublicVisibilityService $visibility)
     {
+        abort_unless($visibility->reel($marketingReel), 404);
+
         $path = preg_replace('#^storage/#', '', ltrim((string) $marketingReel->thumbnail_url, '/')) ?? '';
         abort_unless($path !== '' && Storage::disk('public')->exists($path), 404);
         return response()->file(Storage::disk('public')->path($path), ['Cache-Control' => 'public, max-age=86400']);

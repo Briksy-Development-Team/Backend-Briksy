@@ -6,6 +6,7 @@ use App\Models\CheckoutInvitation;
 use App\Models\Addon;
 use App\Models\Inquiry;
 use App\Models\Organization;
+use App\Models\ServiceCategory;
 use App\Models\OrganizationType;
 use App\Models\Role;
 use App\Models\Subscription;
@@ -33,8 +34,9 @@ class CheckoutInvitationController extends Controller
             'email' => ['required', 'email', 'max:150'],
             'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
+            'service_category_id' => ['nullable', 'uuid', 'exists:service_categories,id'],
             'business_type' => ['required', 'in:organisation,company,solo_trader'],
-            'abn_number' => ['required', 'string', 'max:20'],
+            'abn_number' => ['required', 'string', 'regex:/^\d{11}$/'],
             'address' => ['required', 'string', 'max:255'],
             'state' => ['required', 'string', 'max:50'],
             'postcode' => ['required', 'string', 'max:10'],
@@ -189,7 +191,8 @@ class CheckoutInvitationController extends Controller
             'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
             'business_type' => ['nullable', 'in:organisation,company,solo_trader'],
-            'abn_number' => ['nullable', 'string', 'max:20'],
+            'service_category_id' => ['nullable', 'uuid', 'exists:service_categories,id'],
+            'abn_number' => ['nullable', 'string', 'regex:/^\d{11}$/'],
             'address' => ['nullable', 'string', 'max:255'],
             'state' => ['nullable', 'string', 'max:50'],
             'postcode' => ['nullable', 'string', 'max:10'],
@@ -200,9 +203,19 @@ class CheckoutInvitationController extends Controller
         if (!$stripeKey || !class_exists(StripeClient::class)) return response()->json(['success' => false, 'message' => 'Stripe checkout is not configured.'], 422);
         $plan = $invitation->plan;
         if (!$plan?->is_active || $plan->billing_enabled === false) return response()->json(['success' => false, 'message' => 'The selected plan is no longer available for checkout.'], 422);
+        $serviceCategory = null;
+        if ($plan->plan_family === 'trades_professional') {
+            if (blank($data['service_category_id'] ?? null)) {
+                throw ValidationException::withMessages(['service_category_id' => 'Please select the professional category that best describes your business.']);
+            }
+            $serviceCategory = ServiceCategory::query()->whereKey($data['service_category_id'])->where('is_active', true)->first();
+            if (!$serviceCategory) {
+                throw ValidationException::withMessages(['service_category_id' => 'The selected professional category is not available.']);
+            }
+        }
 
         try {
-            $result = DB::transaction(function () use ($data, $invitation, $plan, $stripeKey): array {
+            $result = DB::transaction(function () use ($data, $invitation, $plan, $stripeKey, $serviceCategory): array {
             $user = User::query()->where('email', $data['email'])->first();
             if (!$user) {
                 if (blank($data['password'])) throw ValidationException::withMessages(['password' => 'A password is required for a new account.']);
@@ -219,6 +232,12 @@ class CheckoutInvitationController extends Controller
                 $organization->loadMissing('organizationType');
                 if ($plan->plan_family && $organization->organizationType?->plan_family && $organization->organizationType->plan_family !== $plan->plan_family) {
                     throw ValidationException::withMessages(['plan_id' => 'This plan is not available for your organization type.']);
+                }
+                if ($serviceCategory && $organization->service_category_id && $organization->service_category_id !== $serviceCategory->id) {
+                    throw ValidationException::withMessages(['service_category_id' => 'This account is already registered under a different professional category.']);
+                }
+                if ($serviceCategory && !$organization->service_category_id) {
+                    $organization->update(['service_category_id' => $serviceCategory->id]);
                 }
             }
             if (!$organization) {
@@ -238,7 +257,7 @@ class CheckoutInvitationController extends Controller
                 $base = $slug; $suffix = 1;
                 while (Organization::query()->where('slug', $slug)->exists()) $slug = $base . '-' . $suffix++;
                 $organization = Organization::query()->create([
-                    'name' => $verification['entityName'] ?: $data['company_name'], 'entity_name' => $verification['entityName'] ?: $data['company_name'], 'slug' => $slug, 'type_id' => $type->id,
+                    'name' => $verification['entityName'] ?: $data['company_name'], 'entity_name' => $verification['entityName'] ?: $data['company_name'], 'slug' => $slug, 'type_id' => $type->id, 'service_category_id' => $serviceCategory?->id,
                     'business_type' => $data['business_type'] ?? 'organisation', 'contact_email' => $data['email'],
                     'contact_phone' => $data['phone'], 'abn' => $abn, 'abn_verified' => true, 'abn_verified_at' => now(),
                     'entity_type' => $verification['entityType'] ?? null, 'entity_status' => $verification['entityStatus'] ?? null, 'gst_registered' => (bool) ($verification['gstRegistered'] ?? false), 'abn_effective_from' => $verification['effectiveFrom'] ?? null, 'abn_raw_response' => $verification['rawResponse'] ?? null,

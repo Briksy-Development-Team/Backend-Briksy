@@ -468,6 +468,20 @@ final class PlanCapabilityResolver
 
     public function serviceCategoryAllowedForOrganization(Organization $organization, ?string $value): bool
     {
+        // A trade/professional account is onboarded against one business
+        // category. Keep every service and public search result inside that
+        // category, regardless of legacy service records or plan limits.
+        if ($organization->service_category_id) {
+            $organization->loadMissing('serviceCategory');
+            $needle = mb_strtolower(trim((string) $value));
+            $category = $organization->serviceCategory;
+            return $category !== null && in_array($needle, [
+                mb_strtolower((string) $category->id),
+                mb_strtolower((string) $category->slug),
+                mb_strtolower((string) $category->name),
+            ], true);
+        }
+
         // Legacy trial organisations predate plan-backed category entitlements.
         if (!$organization->plan_id) {
             return true;

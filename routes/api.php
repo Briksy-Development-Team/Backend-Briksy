@@ -259,6 +259,8 @@ Route::prefix('admin')->group(function (): void {
         Route::get('agent-profiles/{agentProfile}/analytics', [AgentAnalyticsController::class, 'admin'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
         Route::post('agent-profiles/{agentProfile}/submit', [AdminAgentProfileController::class, 'submit'])->middleware(['module:property_management|builder_management', 'permission:settings.update']);
         Route::post('agent-profiles/{agentProfile}/review', [AdminAgentProfileController::class, 'review'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
+        Route::patch('agent-profiles/{agentProfile}/archive', [AdminAgentProfileController::class, 'archive'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
+        Route::patch('agent-profiles/{agentProfile}/restore', [AdminAgentProfileController::class, 'restore'])->middleware(['module:property_management|builder_management', 'permission:user.update']);
         Route::get('agent-profiles/{agentProfile}/events', [AdminAgentProfileController::class, 'events'])->middleware(['module:property_management|builder_management', 'permission:user.view']);
         Route::post('agent-profiles/{agentProfile}/media', [AdminAgentProfileController::class, 'uploadMedia'])->middleware(['module:property_management|builder_management', 'permission:user.update|settings.update']);
         Route::delete('agent-profiles/{agentProfile}/media/{media}', [AdminAgentProfileController::class, 'deleteMedia'])->middleware(['module:property_management|builder_management', 'permission:user.update|settings.update']);
@@ -443,6 +445,8 @@ Route::prefix('super-admin')->group(function (): void {
 
         Route::get('agent-profiles', [SuperAdminAgentProfileController::class, 'index'])->middleware('permission:user.view');
         Route::post('agent-profiles/{agentProfile}/review', [SuperAdminAgentProfileController::class, 'review'])->middleware('permission:user.update');
+        Route::patch('agent-profiles/{agentProfile}/archive', [SuperAdminAgentProfileController::class, 'archive'])->middleware('permission:user.update');
+        Route::patch('agent-profiles/{agentProfile}/restore', [SuperAdminAgentProfileController::class, 'restore'])->middleware('permission:user.update');
 
         Route::get('dynamic-id-settings', [SuperAdminDynamicIdSettingController::class, 'index'])->middleware('permission:dynamic_id.view');
         Route::post('dynamic-id-settings', [SuperAdminDynamicIdSettingController::class, 'store'])->middleware('permission:dynamic_id.manage');

@@ -71,6 +71,10 @@ class ServiceController extends Controller
 
         if ($request->filled('filter.is_active')) {
             $query->where('is_active', $request->boolean('filter.is_active'));
+        } else {
+            // Archived services are restored from the explicit Archived
+            // filter and must not appear in the normal listing.
+            $query->where('is_active', true);
         }
 
         ApiQueryBuilder::applyDateRangeFilter($query, 'created_at', $request->input('filter.created_at'));

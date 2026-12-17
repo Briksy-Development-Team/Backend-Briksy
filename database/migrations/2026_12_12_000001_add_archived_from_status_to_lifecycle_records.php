@@ -8,23 +8,21 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('property_listings', function (Blueprint $table): void {
-            $table->string('archived_from_status')->nullable()->after('status');
-        });
-
-        Schema::table('builder_projects', function (Blueprint $table): void {
-            $table->string('archived_from_status')->nullable()->after('status');
-        });
-
-        Schema::table('home_designs', function (Blueprint $table): void {
-            $table->string('archived_from_status')->nullable()->after('status');
-        });
+        foreach (['property_listings', 'builder_projects', 'home_designs'] as $tableName) {
+            if (!Schema::hasColumn($tableName, 'archived_from_status')) {
+                Schema::table($tableName, function (Blueprint $table): void {
+                    $table->string('archived_from_status')->nullable();
+                });
+            }
+        }
     }
 
     public function down(): void
     {
-        Schema::table('home_designs', fn (Blueprint $table) => $table->dropColumn('archived_from_status'));
-        Schema::table('builder_projects', fn (Blueprint $table) => $table->dropColumn('archived_from_status'));
-        Schema::table('property_listings', fn (Blueprint $table) => $table->dropColumn('archived_from_status'));
+        foreach (['home_designs', 'builder_projects', 'property_listings'] as $tableName) {
+            if (Schema::hasColumn($tableName, 'archived_from_status')) {
+                Schema::table($tableName, fn (Blueprint $table) => $table->dropColumn('archived_from_status'));
+            }
+        }
     }
 };

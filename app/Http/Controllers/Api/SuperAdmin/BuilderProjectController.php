@@ -25,6 +25,8 @@ class BuilderProjectController extends Controller
         }
         if ($request->filled('filter.status')) {
             $query->where('status', $request->string('filter.status')->toString());
+        } else {
+            $query->where('status', '!=', PropertyWorkflow::STATUS_ARCHIVED);
         }
         if ($request->filled('filter.organization_id')) {
             $query->where('organization_id', $request->string('filter.organization_id')->toString());

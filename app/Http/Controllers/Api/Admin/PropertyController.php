@@ -470,6 +470,10 @@ class PropertyController extends Controller
     {
         if ($request->filled('filter.status')) {
             $query->where('status', $request->string('filter.status')->toString());
+        } else {
+            // Archived listings are only visible when the admin explicitly
+            // selects Status = Archived in the filters.
+            $query->where('status', '!=', PropertyWorkflow::STATUS_ARCHIVED);
         }
 
         if ($request->filled('filter.suburb')) {

@@ -23,7 +23,13 @@ class BuilderProjectController extends Controller
     ) {}
     public function index(Request $request)
     {
-        $items = BuilderProject::where('organization_id', $request->user()->organization_id)->latest()->paginate($request->integer('items_per_page', 20));
+        $query = BuilderProject::where('organization_id', $request->user()->organization_id);
+        if ($request->filled('filter.status')) {
+            $query->where('status', $request->string('filter.status')->toString());
+        } else {
+            $query->where('status', '!=', PropertyWorkflow::STATUS_ARCHIVED);
+        }
+        $items = $query->latest()->paginate($request->integer('items_per_page', 20));
         return $this->paginated($items, $items, 'Builder projects retrieved successfully.');
     }
 

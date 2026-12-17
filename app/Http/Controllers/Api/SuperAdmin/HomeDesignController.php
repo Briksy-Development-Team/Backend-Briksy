@@ -18,6 +18,7 @@ class HomeDesignController extends Controller
             $query->where(fn ($builder) => $builder->where('name', 'like', "%{$search}%")->orWhere('reference', 'like', "%{$search}%"));
         }
         if ($request->filled('filter.status')) $query->where('status', $request->string('filter.status')->toString());
+        else $query->where('status', '!=', PropertyWorkflow::STATUS_ARCHIVED);
         $items = $query->paginate(max(1, min($request->integer('per_page', 20), 100)))->withQueryString();
         return $this->paginated($items, $items, 'Home designs retrieved successfully.');
     }

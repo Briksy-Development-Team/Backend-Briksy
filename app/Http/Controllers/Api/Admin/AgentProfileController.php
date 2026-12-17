@@ -30,6 +30,7 @@ class AgentProfileController extends Controller
 
         ApiQueryBuilder::applySearch($query, $request->string('search')->toString(), ['display_name', 'designation']);
         if ($request->filled('status')) $query->where('status', $request->string('status')->toString());
+        elseif (!$request->boolean('include_archived')) $query->where('status', '!=', 'archived');
 
         $profiles = $query->latest()->paginate(ApiQueryBuilder::normalizePerPage($request->integer('per_page'), 20, 100));
         return $this->paginated(AgentProfileResource::collection($profiles), $profiles, 'Agent profiles retrieved successfully.');
@@ -109,6 +110,24 @@ class AgentProfileController extends Controller
         $agentProfile->update(['status' => $to, 'is_visible' => $to === 'published', 'published_at' => $to === 'published' ? ($agentProfile->published_at ?? now()) : $agentProfile->published_at]);
         $this->event($agentProfile, $request, 'reviewed', $from, $to, $data['reason'] ?? null);
         return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile status updated.');
+    }
+
+    public function archive(Request $request, AgentProfile $agentProfile): JsonResponse
+    {
+        $this->assertCanManageProfile($request, $agentProfile);
+        $from = $agentProfile->status;
+        $agentProfile->update(['status' => 'archived', 'is_visible' => false]);
+        $this->event($agentProfile, $request, 'archived', $from, 'archived');
+        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile archived successfully.');
+    }
+
+    public function restore(Request $request, AgentProfile $agentProfile): JsonResponse
+    {
+        $this->assertCanManageProfile($request, $agentProfile);
+        $from = $agentProfile->status;
+        $agentProfile->update(['status' => 'approved', 'is_visible' => false]);
+        $this->event($agentProfile, $request, 'restored', $from, 'approved');
+        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile restored successfully.');
     }
 
     public function events(Request $request, AgentProfile $agentProfile): JsonResponse

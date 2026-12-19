@@ -11,6 +11,7 @@ use App\Models\ActivityLog;
 use App\Models\Media;
 use App\Models\AgentProfile;
 use App\Models\PropertyListing;
+use App\Models\PropertyAnalyticsEvent;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\NotificationService;
 use App\Services\PublicMediaEntitlementService;
@@ -93,7 +94,12 @@ class PropertyController extends Controller
             'locationVerifier',
             'offers.creator',
             'activityLogs.user',
-        ]);
+        ])->loadCount('inquiries');
+        $propertyListing->setAttribute('views_count', PropertyAnalyticsEvent::query()
+            ->where('property_listing_id', $propertyListing->id)
+            ->where('event_type', 'property_view')
+            ->whereBetween('occurred_at', [now()->subDays(29)->startOfDay(), now()->endOfDay()])
+            ->count());
 
         return $this->success(
             new AdminPropertyListingResource($propertyListing),

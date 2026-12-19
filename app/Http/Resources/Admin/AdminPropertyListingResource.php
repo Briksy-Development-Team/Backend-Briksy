@@ -82,6 +82,8 @@ class AdminPropertyListingResource extends JsonResource
             'latitude' => $this->latitude !== null ? (float) $this->latitude : null,
             'longitude' => $this->longitude !== null ? (float) $this->longitude : null,
             'rating' => (float) $this->avg_prop_rating,
+            'inquiries_count' => (int) ($this->inquiries_count ?? 0),
+            'views_count' => (int) ($this->views_count ?? 0),
             'suburb' => $this->suburb,
             'state' => $this->state,
             'postcode' => $this->postcode,

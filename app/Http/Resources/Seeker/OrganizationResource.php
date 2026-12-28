@@ -74,7 +74,7 @@ class OrganizationResource extends JsonResource
             'opening_hours' => $this->opening_hours,
             'intro_video_url' => $this->intro_video_url,
             'reel_urls' => $this->reel_urls ?? [],
-            'builder_profile' => $this->whenLoaded('builderProfile', fn (): ?array => $this->builderProfile && $this->builderProfile->is_published ? [
+            'builder_profile' => $this->whenLoaded('builderProfile', fn (): ?array => $businessProfileEntitled && $this->builderProfile && $this->builderProfile->is_published ? [
                 'tagline' => $this->builderProfile->tagline,
                 'short_introduction' => $this->builderProfile->short_introduction,
                 'company_description' => $this->builderProfile->company_description,

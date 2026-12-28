@@ -95,7 +95,9 @@ class PublicVisibilityService
 
     public function builderProfile(BuilderProfile $profile): bool
     {
-        return (bool) $profile->is_published && $this->builderOrganization($profile->organization);
+        return (bool) $profile->is_published
+            && $this->planCapabilities->organizationFeatureEnabled($profile->organization, 'business_profile')
+            && $this->builderOrganization($profile->organization);
     }
 
     public function displayHome(BuilderDisplayHome $displayHome): bool

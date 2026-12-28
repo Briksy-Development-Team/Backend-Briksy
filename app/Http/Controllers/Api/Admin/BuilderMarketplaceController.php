@@ -33,6 +33,10 @@ class BuilderMarketplaceController extends Controller
             ['organization_id' => $request->user()->organization_id],
             ['verification_status' => 'unverified', 'is_published' => false],
         );
+        $profile->setAttribute(
+            'public_profile_enabled',
+            $this->planCapabilities->organizationFeatureEnabled($request->user()->organization, 'business_profile'),
+        );
         return $this->success($profile->load('media'), 'Builder profile retrieved successfully.');
     }
 
@@ -56,6 +60,15 @@ class BuilderMarketplaceController extends Controller
             'years_in_business' => ['nullable', 'integer', 'min:0', 'max:200'],
             'faqs' => ['nullable', 'array', 'max:50'],
         ]);
+        // Builder profiles are published directly when the current plan
+        // includes the public business profile capability. There is no
+        // super-admin review step for this profile type.
+        $organization = $request->user()->organization;
+        $canPublish = $organization !== null
+            && $this->planCapabilities->organizationFeatureEnabled($organization, 'business_profile');
+        $data['verification_status'] = $canPublish ? 'verified' : 'unverified';
+        $data['is_published'] = $canPublish;
+
         $profile = BuilderProfile::query()->updateOrCreate(
             ['organization_id' => $request->user()->organization_id],
             $data,

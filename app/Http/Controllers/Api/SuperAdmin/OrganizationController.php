@@ -129,7 +129,17 @@ class OrganizationController extends Controller
 
     public function show(Organization $organization): JsonResponse
     {
-        $organization->load(['organizationType', 'plan'])
+        $organization->load([
+            'organizationType',
+            'plan',
+            'currentSubscription.plan',
+            'currentSubscription.addons.addon',
+            'orders.plan',
+            'orders.invoice',
+            'inquiries' => fn ($query) => $query->latest()->limit(5),
+            'inquiries.organization',
+            'activityLogs',
+        ])
             ->loadCount([
                 'users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', ['admin', 'admin_staff'])),
                 'propertyListings as property_count',
@@ -139,6 +149,7 @@ class OrganizationController extends Controller
                 'builderProjects as pending_builder_projects_count' => fn ($projectQuery) => $projectQuery
                     ->where('status', PropertyWorkflow::STATUS_PENDING_REVIEW),
                 'ownedServices as service_count',
+                'inquiries as enquiries_count',
             ]);
 
         return $this->success(

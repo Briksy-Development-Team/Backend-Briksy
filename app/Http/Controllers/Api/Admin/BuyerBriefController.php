@@ -13,7 +13,10 @@ class BuyerBriefController extends Controller
     public function __construct(private readonly PlanCapabilityResolver $planCapabilities) {}
     public function index(Request $request)
     {
-        $query = BuyerBrief::where('organization_id', $request->user()->organization_id);
+        $query = BuyerBrief::query();
+        if (!$request->user()->isSuperAdmin() && !$request->user()->isGlobalStaff()) {
+            $query->where('organization_id', $request->user()->organization_id);
+        }
 
         if ($search = trim((string) $request->input('search', ''))) {
             $query->where(function ($builder) use ($search): void {
@@ -51,8 +54,12 @@ class BuyerBriefController extends Controller
 
     public function show(Request $request, string $id)
     {
-        return BuyerBrief::where('organization_id', $request->user()->organization_id)
-            ->findOrFail($id);
+        $query = BuyerBrief::query();
+        if (!$request->user()->isSuperAdmin() && !$request->user()->isGlobalStaff()) {
+            $query->where('organization_id', $request->user()->organization_id);
+        }
+
+        return $query->findOrFail($id);
     }
 
     public function update(Request $request, string $id)

@@ -206,6 +206,12 @@ class InquiryController extends Controller
             $query->where('user_id', $filters['user_id']);
         }
 
+        // Detail pages must never use the global super-admin listing as a
+        // substitute for the selected parent's related records.
+        if ($this->isSuperAdminRoute($request) && !empty($filters['organization_id'])) {
+            $query->where('organization_id', (string) $filters['organization_id']);
+        }
+
         if (!empty($filters['property_listing_id'])) {
             $query->where('property_listing_id', $filters['property_listing_id']);
         }

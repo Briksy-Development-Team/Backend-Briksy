@@ -227,6 +227,11 @@ class Organization extends Model
         return $this->hasMany(Order::class, 'organization_id');
     }
 
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(ActivityLog::class, 'organization_id')->orderByDesc('created_at');
+    }
+
     public function planRequests(): HasMany
     {
         return $this->hasMany(PlanRequest::class, 'organization_id');

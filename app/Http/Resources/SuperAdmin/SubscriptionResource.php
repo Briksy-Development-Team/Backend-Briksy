@@ -30,6 +30,12 @@ class SubscriptionResource extends JsonResource
                 'yearly_price' => $this->plan->discountedYearlyPrice(),
                 'currency' => $this->plan->currency ?? 'AUD',
             ] : null),
+            'plan_name' => $this->plan?->name,
+            'monthly_rate' => $this->billing_cycle === 'yearly'
+                ? ($this->amount !== null ? (float) $this->amount / 12 : null)
+                : ($this->amount !== null ? (float) $this->amount : null),
+            'next_renewal' => $this->current_period_end?->toISOString(),
+            'scheduled_change' => null,
             'billing_cycle' => $this->billing_cycle,
             'status' => $this->status,
             'currency' => $this->currency,

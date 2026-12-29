@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources\SuperAdmin;
 
+use App\Http\Resources\Admin\AdminInquiryResource;
+use App\Http\Resources\InvoiceResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -32,6 +34,50 @@ class OrganizationResource extends JsonResource
             'business_type' => $this->business_type,
             'business_verification_status' => $this->business_verification_status,
             'plan_id' => $this->plan_id,
+            'plan' => $this->whenLoaded('plan', fn () => $this->plan ? [
+                'id' => $this->plan->id,
+                'name' => $this->plan->name,
+                'monthly_price' => $this->plan->monthly_price !== null ? (float) $this->plan->monthly_price : null,
+                'yearly_price' => $this->plan->discountedYearlyPrice(),
+                'currency' => $this->plan->currency ?? 'AUD',
+            ] : null),
+            'subscription' => $this->whenLoaded('currentSubscription', fn () => $this->currentSubscription ? (new SubscriptionResource($this->currentSubscription))->toArray($request) : null),
+            'enquiries_count' => $this->when(isset($this->enquiries_count), fn () => (int) $this->enquiries_count),
+            'recent_enquiries' => $this->whenLoaded('inquiries', fn (): array => $this->inquiries->map(fn ($inquiry): array => [
+                'id' => $inquiry->id,
+                'name' => $inquiry->seeker_name,
+                'subtitle' => $inquiry->subject,
+                'status' => $inquiry->status,
+                'date' => $inquiry->created_at?->toISOString(),
+                'organization_id' => $inquiry->organization_id,
+            ])->values()->all()),
+            'activity_count' => $this->whenLoaded('activityLogs', fn () => $this->activityLogs->count()),
+            'timeline_events' => $this->whenLoaded('activityLogs', fn (): array => $this->activityLogs->map(fn ($log): array => [
+                'id' => $log->id,
+                'action' => $log->action,
+                'title' => str($log->action ?: 'Activity')->replace('_', ' ')->title()->toString(),
+                'description' => $log->description,
+                'actor' => $log->user_name,
+                'created_at' => $log->created_at?->toISOString(),
+            ])->values()->all()),
+            'orders' => $this->whenLoaded('orders', fn (): array => $this->orders->map(fn ($order): array => [
+                'id' => $order->id,
+                'number' => $order->display_number,
+                'description' => $order->plan?->name ?: 'Order',
+                'status' => $order->order_status ?: $order->payment_status ?: '—',
+                'date' => $order->created_at?->toISOString(),
+                'amount' => (float) $order->total_amount,
+                'currency' => $order->currency,
+            ])->values()->all()),
+            'invoices' => $this->whenLoaded('orders', fn (): array => $this->orders->filter(fn ($order) => $order->relationLoaded('invoice') && $order->invoice)->map(fn ($order): array => [
+                'id' => $order->invoice->id,
+                'number' => $order->invoice->invoice_number,
+                'description' => $order->plan?->name ?: 'Invoice',
+                'amount' => (float) $order->invoice->total_amount,
+                'status' => in_array(strtolower((string) ($order->invoice->payment_status ?: $order->invoice->status)), ['paid', 'succeeded'], true) ? 'Paid' : 'Due',
+                'date' => $order->invoice->issue_date?->toISOString(),
+                'currency' => $order->invoice->currency,
+            ])->values()->all()),
             'type' => $this->whenLoaded('organizationType', fn () => [
                 'id' => $this->organizationType?->id,
                 'name' => $this->organizationType?->name,
@@ -57,6 +103,12 @@ class OrganizationResource extends JsonResource
             'is_verified' => (bool) $this->is_verified,
             'status' => $this->deleted_at ? 'Inactive' : 'Active',
             'logo_url' => $this->logo_url,
+            'banner_url' => $this->banner_url,
+            'latitude' => $this->latitude,
+            'longitude' => $this->longitude,
+            'offices' => null,
+            'office_count' => null,
+            'open_tickets_count' => null,
             'brand_primary_color' => $this->brand_primary_color,
             'brand_secondary_color' => $this->brand_secondary_color,
             'licensed_staff_seats' => $this->licensed_staff_seats,

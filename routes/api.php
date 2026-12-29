@@ -467,6 +467,10 @@ Route::prefix('super-admin')->group(function (): void {
         Route::put('seekers/{seeker}', [SuperAdminSeekerController::class, 'update'])->middleware('permission:user.update');
         Route::delete('seekers/{seeker}', [SuperAdminSeekerController::class, 'destroy'])->middleware('permission:user.delete');
 
+        // Buyer briefs use the existing controller, with global scoping for superadmins.
+        Route::get('buyer-briefs', [BuyerBriefController::class, 'index']);
+        Route::get('buyer-briefs/{id}', [BuyerBriefController::class, 'show']);
+
         Route::get('staff/defaults', [StaffController::class, 'defaults'])->middleware('permission:user.view');
         Route::get('staff', [StaffController::class, 'index'])->middleware('permission:user.view');
         Route::post('staff', [StaffController::class, 'store'])->middleware('permission:user.create');

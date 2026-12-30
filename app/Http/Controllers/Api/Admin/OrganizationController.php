@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request; 
 use Illuminate\Support\Facades\Storage;
 use App\Services\Webhooks\WebhookDispatcherService;
+use Illuminate\Support\Arr;
 
 class OrganizationController extends Controller 
 { 
@@ -37,7 +38,7 @@ class OrganizationController extends Controller
 
         $query = Organization::query()
             ->whereKey($organizationId)
-            ->with(['organizationType', 'serviceCategory', 'marketingReels'])
+            ->with(['organizationType', 'serviceCategory', 'marketingReels', 'offices'])
             ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         ApiQueryBuilder::applySearch( 
@@ -100,7 +101,7 @@ class OrganizationController extends Controller
         }
 
         $organization = Organization::query()
-            ->with(['organizationType', 'serviceCategory', 'marketingReels'])
+            ->with(['organizationType', 'serviceCategory', 'marketingReels', 'offices'])
             ->withCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))])
             ->findOrFail($organizationId);
 
@@ -116,7 +117,7 @@ class OrganizationController extends Controller
 
         abort_unless($organizationId && $organization->id === $organizationId, 403);
 
-        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels']);
+        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels', 'offices']);
         $organization->loadCount(['users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', 'admin_staff'))]);
  
         return $this->success( 
@@ -168,9 +169,28 @@ class OrganizationController extends Controller
             $validated['abn'] = preg_replace('/\s+/', '', (string) $validated['abn']);
         }
 
+        $offices = array_key_exists('offices', $validated) ? $validated['offices'] : null;
+        unset($validated['offices']);
         $organization->fill($validated);
         $organization->save();
-        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels']);
+        if ($offices !== null) {
+            $keptIds = [];
+            foreach ($offices as $office) {
+                $officeModel = !empty($office['id'])
+                    ? $organization->offices()->whereKey($office['id'])->first()
+                    : null;
+                $officeModel ??= $organization->offices()->make();
+                $officeModel->fill(Arr::except($office, ['id']));
+                $organization->offices()->save($officeModel);
+                $keptIds[] = $officeModel->id;
+            }
+            $officeQuery = $organization->offices();
+            if ($keptIds) {
+                $officeQuery->whereNotIn('id', $keptIds);
+            }
+            $officeQuery->delete();
+        }
+        $organization->loadMissing(['organizationType', 'serviceCategory', 'marketingReels', 'offices']);
 
         $this->webhookDispatcher->dispatch(
             'company.updated',

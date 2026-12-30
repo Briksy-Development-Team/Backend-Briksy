@@ -16,6 +16,7 @@ use App\Support\Query\ApiQueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Arr;
 
 class OrganizationController extends Controller
 {
@@ -30,7 +31,7 @@ class OrganizationController extends Controller
     public function index(OrganizationIndexRequest $request): JsonResponse
     {
         $query = Organization::query()
-            ->with(['organizationType', 'plan'])
+            ->with(['organizationType', 'plan', 'offices'])
             ->withCount([
                 'users as staff_count' => fn ($userQuery) => $userQuery->whereHas('roles', fn ($roleQuery) => $roleQuery->whereIn('name', ['admin', 'admin_staff'])),
                 'propertyListings as pending_properties_count' => fn ($propertyQuery) => $propertyQuery
@@ -132,6 +133,7 @@ class OrganizationController extends Controller
         $organization->load([
             'organizationType',
             'plan',
+            'offices',
             'currentSubscription.plan',
             'currentSubscription.addons.addon',
             'orders.plan',
@@ -165,8 +167,11 @@ class OrganizationController extends Controller
         $validated['business_verification_status'] = $validated['business_verification_status'] ?? 'pending';
         $validated['generated_id'] = $this->idGenerator->generate('organizations');
         $validated['referral_code'] = $validated['referral_code'] ?? $this->referralService->generateCode();
+        $offices = $validated['offices'] ?? [];
+        unset($validated['offices']);
         $organization = Organization::query()->create($validated);
-        $organization->load(['organizationType', 'plan'])
+        $this->syncOffices($organization, $offices);
+        $organization->load(['organizationType', 'plan', 'offices'])
             ->loadCount([
                 'propertyListings as pending_properties_count' => fn ($propertyQuery) => $propertyQuery
                     ->where('status', PropertyWorkflow::STATUS_PENDING_REVIEW),
@@ -216,9 +221,14 @@ class OrganizationController extends Controller
             $validated['abn'] = preg_replace('/\s+/', '', (string) $validated['abn']);
         }
 
+        $offices = array_key_exists('offices', $validated) ? $validated['offices'] : null;
+        unset($validated['offices']);
         $organization->fill($validated);
         $organization->save();
-        $organization->load(['organizationType', 'plan'])
+        if ($offices !== null) {
+            $this->syncOffices($organization, $offices);
+        }
+        $organization->load(['organizationType', 'plan', 'offices'])
             ->loadCount([
                 'propertyListings as pending_properties_count' => fn ($propertyQuery) => $propertyQuery
                     ->where('status', PropertyWorkflow::STATUS_PENDING_REVIEW),
@@ -228,6 +238,27 @@ class OrganizationController extends Controller
             new OrganizationResource($organization),
             'Organization updated successfully.'
         );
+    }
+
+    private function syncOffices(Organization $organization, array $offices): void
+    {
+        $keptIds = [];
+
+        foreach ($offices as $office) {
+            $officeModel = !empty($office['id'])
+                ? $organization->offices()->whereKey($office['id'])->first()
+                : null;
+            $officeModel ??= $organization->offices()->make();
+            $officeModel->fill(Arr::except($office, ['id']));
+            $organization->offices()->save($officeModel);
+            $keptIds[] = $officeModel->id;
+        }
+
+        $query = $organization->offices();
+        if ($keptIds) {
+            $query->whereNotIn('id', $keptIds);
+        }
+        $query->delete();
     }
 
     public function destroy(Organization $organization): JsonResponse

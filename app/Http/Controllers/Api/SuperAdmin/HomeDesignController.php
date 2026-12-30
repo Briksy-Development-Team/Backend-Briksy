@@ -19,6 +19,8 @@ class HomeDesignController extends Controller
         }
         if ($request->filled('filter.status')) $query->where('status', $request->string('filter.status')->toString());
         else $query->where('status', '!=', PropertyWorkflow::STATUS_ARCHIVED);
+        $organizationId = $request->input('organization_id') ?? $request->input('filter.organization_id');
+        if ($organizationId) $query->where('organization_id', $organizationId);
         $items = $query->paginate(max(1, min($request->integer('per_page', 20), 100)))->withQueryString();
         return $this->paginated($items, $items, 'Home designs retrieved successfully.');
     }

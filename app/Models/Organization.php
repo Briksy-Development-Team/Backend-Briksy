@@ -122,6 +122,11 @@ class Organization extends Model
         return $this->hasMany(User::class, 'organization_id');
     }
 
+    public function offices(): HasMany
+    {
+        return $this->hasMany(OrganizationOffice::class, 'organization_id')->orderBy('name');
+    }
+
     public function agentProfiles(): HasMany
     {
         return $this->hasMany(AgentProfile::class);

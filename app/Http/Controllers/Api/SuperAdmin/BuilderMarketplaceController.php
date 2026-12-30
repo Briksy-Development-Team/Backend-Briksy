@@ -186,6 +186,8 @@ class BuilderMarketplaceController extends Controller
 
     private function filtered(Request $request, $query)
     {
+        $organizationId = $request->input('organization_id') ?? $request->input('filter.organization_id');
+        if ($organizationId) $query->where('organization_id', $organizationId);
         if ($request->filled('search')) {
             $term = $request->string('search')->toString();
             $query->where(function ($builder) use ($term): void {
@@ -199,6 +201,8 @@ class BuilderMarketplaceController extends Controller
 
     private function applyEnquiryFilters($query, Request $request): void
     {
+        $organizationId = $request->input('organization_id') ?? $request->input('filter.organization_id');
+        if ($organizationId) $query->where('organization_id', $organizationId);
         if ($request->boolean('urgent')) $query->where('is_urgent', true);
         if ($request->filled('status')) $query->whereIn('status', array_filter(explode(',', $request->string('status')->toString()), fn ($value) => in_array($value, ['new', 'contacted', 'consultation_scheduled', 'quotation_in_progress', 'quotation_provided', 'qualified', 'converted', 'closed', 'lost'], true)));
         if ($request->filled('enquiry_type')) $query->where('enquiry_type', $request->string('enquiry_type')->toString());

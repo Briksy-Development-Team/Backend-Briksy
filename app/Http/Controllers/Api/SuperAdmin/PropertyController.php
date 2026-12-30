@@ -161,7 +161,11 @@ class PropertyController extends Controller
             'submitted_at' => now(),
         ]);
 
-        $this->featureSync->sync($listing, $request->input('features', []));
+        $this->featureSync->sync(
+            $listing,
+            $request->input('features', []),
+            $request->input('feature_values', []),
+        );
         $this->storeListingMedia($listing, $request);
         $listing->load(['organization.organizationType', 'creator', 'media', 'marketingReels', 'propertyType', 'features.group']);
 
@@ -176,7 +180,9 @@ class PropertyController extends Controller
         ]);
         $validated = $request->validated();
         $features = array_key_exists('features', $validated) ? $validated['features'] : null;
+        $featureValues = array_key_exists('feature_values', $validated) ? $validated['feature_values'] : [];
         unset($validated['features']);
+        unset($validated['feature_values']);
         unset($validated['images'], $validated['videos']);
 
         foreach (['address', 'address_line_1', 'full_address', 'formatted_address', 'country'] as $field) {
@@ -224,7 +230,7 @@ class PropertyController extends Controller
 
         $propertyListing->fill($validated)->save();
         if ($features !== null) {
-            $this->featureSync->sync($propertyListing, $features);
+            $this->featureSync->sync($propertyListing, $features, $featureValues);
         }
         $this->storeListingMedia($propertyListing, $request);
         $propertyListing->load(['organization.organizationType', 'creator', 'media', 'marketingReels', 'propertyType', 'features.group']);

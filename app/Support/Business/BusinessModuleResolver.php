@@ -36,7 +36,11 @@ class BusinessModuleResolver
             }
         }
 
-        if ($category === 'trades-professionals' && ($capabilities['business_profile'] ?? false)) {
+        // A trades account's service workspace is part of its core portal. Do
+        // not hide the entire module when a trial/checkout account is active
+        // but its plan capabilities have not been hydrated yet; feature-level
+        // limits are enforced separately by the service controllers.
+        if ($category === 'trades-professionals') {
             $modules[] = BusinessModules::SERVICE_MANAGEMENT;
             if ($capabilities['service_enquiry'] ?? false) {
                 $modules[] = BusinessModules::INQUIRY_MANAGEMENT;

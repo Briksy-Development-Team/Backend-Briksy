@@ -281,7 +281,10 @@ class DashboardController extends Controller
         return match ($category) {
             'real-estate' => ['title' => 'Real Estate Dashboard', 'primary_metric' => 'Published Properties', 'primary_metric_key' => 'published_properties', 'recent_title' => 'Recent Properties'],
             'buyers-agent' => ['title' => 'Buyers Agent Dashboard', 'primary_metric' => 'Buyer Briefs', 'primary_metric_key' => 'buyer_briefs', 'recent_title' => 'Recent Buyer Activity'],
-            'real-estate-agent' => ['title' => 'Real Estate Agent Dashboard', 'primary_metric' => 'Agent Briefs', 'primary_metric_key' => 'buyer_briefs', 'recent_title' => 'Recent Agent Activity'],
+            // Keep legacy real-estate-agent records in the buyer-agent
+            // workflow. New buyer-agent signups are stored as buyers-agent;
+            // real-estate agencies use the real-estate workflow.
+            'real-estate-agent' => ['title' => 'Buyer Agent Dashboard', 'primary_metric' => 'Buyer Briefs', 'primary_metric_key' => 'buyer_briefs', 'recent_title' => 'Recent Buyer Activity'],
             'builders' => ['title' => 'Builders Dashboard', 'primary_metric' => 'Builder Projects', 'primary_metric_key' => 'builder_projects', 'recent_title' => 'Recent Builder Activity'],
             'trades-professionals' => ['title' => 'Trades & Professionals Dashboard', 'primary_metric' => 'Service Regions', 'primary_metric_key' => 'service_regions', 'recent_title' => 'Recent Service Activity'],
             default => ['title' => 'Business Dashboard', 'primary_metric' => 'New Enquiries', 'primary_metric_key' => 'new_inquiries', 'recent_title' => 'Recent Activity'],

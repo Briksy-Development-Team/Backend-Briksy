@@ -25,6 +25,28 @@ use Stripe\StripeClient;
 
 class CheckoutInvitationController extends Controller
 {
+    public function checkMobile(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'mobile_number' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
+        ]);
+
+        return response()->json([
+            'available' => !User::query()->where('mobile_number', $data['mobile_number'])->exists(),
+        ]);
+    }
+
+    public function checkAbn(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'abn' => ['required', 'string', 'regex:/^\d{11}$/'],
+        ]);
+
+        return response()->json([
+            'available' => !Organization::query()->where('abn', $data['abn'])->exists(),
+        ]);
+    }
+
     public function direct(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -92,6 +114,7 @@ class CheckoutInvitationController extends Controller
             'email' => ['required', 'email', 'max:150'],
             'phone' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
             'company_name' => ['required', 'string', 'max:200'],
+            'abn' => ['required', 'string', 'regex:/^\d{11}$/'],
             'message' => ['required', 'string', 'max:5000'],
         ]);
         $plan = SubscriptionPlan::query()->findOrFail($data['plan_id']);
@@ -111,6 +134,7 @@ class CheckoutInvitationController extends Controller
             'seeker_email' => $data['email'],
             'seeker_phone' => $data['phone'],
             'company_name' => $data['company_name'],
+            'abn' => $data['abn'],
             'plan_id' => $plan->id,
             'lead_source' => 'pricing',
             'status' => 'new',
@@ -144,7 +168,29 @@ class CheckoutInvitationController extends Controller
             return response()->json(['success' => false, 'state' => 'used', 'message' => 'This checkout link has already been used.'], 410);
         }
         if ($invitation->status === 'payment_pending') {
-            return response()->json(['success' => false, 'state' => 'payment_pending', 'message' => 'A payment is already being processed for this checkout link.'], 409);
+            $stripeSession = null;
+            $stripeKey = config('services.stripe.secret');
+            if ($stripeKey && $invitation->stripe_checkout_session_id) {
+                try {
+                    $stripeSession = (new StripeClient($stripeKey))->checkout->sessions->retrieve($invitation->stripe_checkout_session_id);
+                } catch (\Throwable) {
+                    $stripeSession = null;
+                }
+            }
+
+            if ($stripeSession?->status === 'open' && $stripeSession?->url) {
+                return response()->json([
+                    'success' => false,
+                    'state' => 'payment_pending',
+                    'checkout_url' => $stripeSession->url,
+                    'message' => 'Resuming your payment session.',
+                ], 409);
+            }
+
+            // A pending invitation with no usable Stripe session is safe to
+            // retry. This covers interrupted local checkout attempts and
+            // expired Stripe sessions without requiring a new invitation.
+            $invitation->update(['status' => 'active', 'stripe_checkout_session_id' => null]);
         }
         if ($invitation->status === 'expired' || $invitation->status === 'cancelled') {
             return response()->json(['success' => false, 'state' => 'expired', 'message' => 'This checkout link has expired. Please contact Briksy to request a new checkout link.'], 410);
@@ -172,6 +218,7 @@ class CheckoutInvitationController extends Controller
                 'email' => $invitation->inquiry?->seeker_email,
                 'phone' => $invitation->inquiry?->seeker_phone,
                 'company_name' => $invitation->inquiry?->company_name,
+                'abn' => $invitation->inquiry?->abn,
             ],
         ], 'Checkout invitation retrieved successfully.');
     }
@@ -247,7 +294,10 @@ class CheckoutInvitationController extends Controller
                 $abn = preg_replace('/\s+/', '', $data['abn_number']);
                 $verification = app(AbnLookupService::class)->verify($abn, $data['business_type']);
                 $typeSlug = match ($plan->plan_family) {
-                    'buyers_agent' => 'real-estate-agent',
+                    // Buyer-agent plans onboard the dedicated Buyer Agents
+                    // organisation type. Real Estate agencies use the
+                    // separate real-estate admin workflow.
+                    'buyers_agent' => 'buyers-agent',
                     'builders' => 'builders',
                     'trades_professional' => 'trades-professionals',
                     default => $data['business_type'] === 'company' ? 'builders' : ($data['business_type'] === 'solo_trader' ? 'trades-professionals' : 'real-estate'),
@@ -307,7 +357,7 @@ class CheckoutInvitationController extends Controller
             $session = $stripe->checkout->sessions->create([
                 'mode' => 'subscription', 'customer' => $customerId,
                 'line_items' => $lineItems,
-                'success_url' => $frontend . '/checkout/invite/' . $invitation->token . '?session_id={CHECKOUT_SESSION_ID}',
+                'success_url' => $frontend . '/admin/billing/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $frontend . '/checkout/invite/' . $invitation->token . '?cancelled=1',
                 'metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'addons' => $selectedAddons->toJson(), 'amount' => number_format($amount, 2, '.', ''), 'currency' => strtoupper($plan->currency ?? 'AUD')],
                 'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id]],
@@ -320,10 +370,37 @@ class CheckoutInvitationController extends Controller
                 $quantity = $selection['quantity'];
                 SubscriptionAddon::query()->create(['subscription_id' => $subscription->id, 'addon_id' => $addon->id, 'quantity' => $quantity, 'amount' => $this->addonAmount($addon, $invitation->billing_cycle) * $quantity, 'billing_cycle' => $invitation->billing_cycle]);
             }
-            return ['checkout_url' => $session->url, 'session_id' => $session->id];
+            // The checkout form creates the tenant admin account before it
+            // sends the customer to Stripe. Return a short-lived admin API
+            // token as part of this HTTPS response so the success redirect
+            // can hydrate the newly created admin session.
+            $abilities = $user->hasRole('admin') ? ['admin'] : ['admin_staff'];
+            $token = $user->createToken('admin-auth', $abilities)->plainTextToken;
+
+            return [
+                'checkout_url' => $session->url,
+                'session_id' => $session->id,
+                'auth' => [
+                    'api_token' => $token,
+                    'token_type' => 'Bearer',
+                    'abilities' => $abilities,
+                ],
+            ];
             });
         } catch (\Throwable $exception) {
             CheckoutInvitation::query()->whereKey($invitation->id)->where('status', 'payment_pending')->update(['status' => 'active']);
+
+            $databaseMessage = $exception->getMessage();
+            if (str_contains($databaseMessage, 'organizations_abn_unique')) {
+                throw ValidationException::withMessages([
+                    'abn_number' => 'This ABN is already registered with Briksy.',
+                ]);
+            }
+            if (str_contains($databaseMessage, 'users_mobile_number_unique')) {
+                throw ValidationException::withMessages([
+                    'phone' => 'This mobile number is already registered with Briksy.',
+                ]);
+            }
             throw $exception;
         }
 

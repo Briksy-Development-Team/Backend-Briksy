@@ -94,6 +94,8 @@ Route::middleware('auth:sanctum')->get('me/permissions', [SuperAdminPermissionCo
 Route::prefix('auth')->group(function (): void {
     Route::post('login', [RegistrationController::class, 'loginByEmail']);
     Route::post('verify-abn', [AbnVerificationController::class, 'store'])->middleware('throttle:abn-verify');
+    Route::post('check-mobile', [CheckoutInvitationController::class, 'checkMobile'])->middleware('throttle:abn-verify');
+    Route::post('check-abn', [CheckoutInvitationController::class, 'checkAbn'])->middleware('throttle:abn-verify');
     Route::post('social/{provider}', [SocialAuthController::class, 'login']);
 });
 

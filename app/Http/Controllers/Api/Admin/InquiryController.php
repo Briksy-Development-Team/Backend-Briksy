@@ -93,7 +93,17 @@ class InquiryController extends Controller
                 'View enquiry'
             );
         }
-        return $this->success(new AdminInquiryResource($inquiry->fresh()->load('plan')), 'Inquiry status updated successfully.');
+        $inquiry->refresh()->load([
+            'propertyListing.organization.organizationType',
+            'propertyListing.features.group',
+            'propertyListing.propertyType',
+            'organization.organizationType',
+            'plan',
+            'agentProfile',
+            'notes.user',
+        ]);
+
+        return $this->success(new AdminInquiryResource($inquiry), 'Inquiry status updated successfully.');
     }
 
     public function storeNote(Request $request, Inquiry $inquiry): JsonResponse

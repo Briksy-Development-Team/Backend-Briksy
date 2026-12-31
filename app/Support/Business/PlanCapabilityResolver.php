@@ -8,6 +8,8 @@ use App\Models\ServiceCategory;
 use App\Models\Organization;
 use App\Models\User;
 use App\Models\SubscriptionAddon;
+use App\Models\PropertyOffer;
+use App\Models\ServiceOffer;
 use Illuminate\Support\Collection;
 
 final class PlanCapabilityResolver
@@ -76,7 +78,24 @@ final class PlanCapabilityResolver
 
     public function plan(User $user): ?SubscriptionPlan
     {
-        return $user->organization?->plan;
+        $organizationPlan = $user->organization?->plan;
+        if ($organizationPlan) {
+            return $organizationPlan;
+        }
+
+        // Trial accounts created before checkout do not have plan_id yet. Use
+        // the entry plan for the resolved business family so entitlements and
+        // usage reflect the plan the account is actually trialling.
+        $family = $this->planFamily($user);
+        if (!$family) {
+            return null;
+        }
+
+        return SubscriptionPlan::query()
+            ->where('plan_family', $family)
+            ->where('is_active', true)
+            ->orderByRaw('COALESCE(monthly_price, price, 0) asc')
+            ->first();
     }
 
     /**
@@ -224,7 +243,7 @@ final class PlanCapabilityResolver
         $active = $isGlobal
             || ($status === 'trialing' && $user->isTrialActive())
             || ($status === 'active' && $subscriptionInPeriod);
-        $plan = $organization?->plan;
+        $plan = $this->plan($user);
         $propertyFeature = $this->featureByKey($user, 'property_listings');
         $propertyLimit = ($propertyFeature['configured'] ?? false)
             ? (($propertyFeature['enabled'] ?? false) ? $propertyFeature['value'] : 0)
@@ -272,6 +291,16 @@ final class PlanCapabilityResolver
         $features['service_management']['enabled'] = $active && ($this->capabilities($user)['business_profile'] ?? false);
         $features['service_enquiry']['enabled'] = $active && ($this->capabilities($user)['service_enquiry'] ?? false);
 
+        $usage = $this->usage(
+            $user,
+            $active,
+            $propertyLimit,
+            $staffLimit,
+            $features['promo_offers']['value'],
+            $features['maximum_images']['value'],
+            $activeAddons,
+        );
+
         return [
             'status' => $status,
             'active' => $active,
@@ -308,9 +337,56 @@ final class PlanCapabilityResolver
                 'buyer_briefs' => $features['buyer_briefs']['value'],
                 'promo_offers' => $features['promo_offers']['value'],
             ],
+            'usage' => $usage,
+            'usage_reset_at' => ($subscription?->current_period_end ?? $organization?->trial_ends_at)?->toISOString(),
             'features' => $features,
             'capabilities' => $this->capabilities($user),
         ];
+    }
+
+    private function usage(User $user, bool $active, mixed $propertyLimit, mixed $staffLimit, mixed $promoLimit, mixed $mediaLimit, Collection $activeAddons): array
+    {
+        $organization = $user->organization;
+        if (!$organization) {
+            return [];
+        }
+
+        $propertyUsed = $organization->propertyListings()->count();
+        $staffUsed = $organization->users()->count();
+        $promoUsed = PropertyOffer::query()->where('organization_id', $organization->id)->count()
+            + ServiceOffer::query()->where('organization_id', $organization->id)->count();
+
+        $mediaUsed = $organization->propertyListings()->withCount('media')->get()->sum('media_count')
+            + $organization->builderProjects()->withCount('media')->get()->sum('media_count')
+            + $organization->homeDesigns()->withCount('media')->get()->sum('media_count')
+            + $organization->displayHomes()->withCount('media')->get()->sum('media_count')
+            + $organization->houseLandPackages()->withCount('media')->get()->sum('media_count')
+            + $organization->agentProfiles()->withCount('media')->get()->sum('media_count')
+            + ($organization->builderProfile()->withCount('media')->first()?->media_count ?? 0)
+            + $organization->ownedServices()->withCount('media')->get()->sum('media_count');
+
+        $propertyLimit = $active ? ($propertyLimit === null ? null : max(0, (int) $propertyLimit) + $this->addonCapacity($activeAddons, 'properties')) : 0;
+        $staffLimit = $active ? ($staffLimit === null ? null : max(0, (int) $staffLimit) + $this->addonCapacity($activeAddons, 'employees')) : 0;
+        $promoLimit = $active ? $this->effectiveCapacity($promoLimit, $activeAddons, 'promo_offers') : 0;
+        $mediaLimit = $active ? $this->effectiveMediaLimit($mediaLimit, $activeAddons, 'images') : 0;
+
+        return [
+            'property_listings' => $this->metric($propertyUsed, $propertyLimit),
+            'staff_members' => $this->metric($staffUsed, $staffLimit),
+            'promo_offers' => $this->metric($promoUsed, $promoLimit),
+            'media_assets' => $this->metric($mediaUsed, $mediaLimit),
+        ];
+    }
+
+    private function metric(int $used, mixed $limit): array
+    {
+        $normalizedLimit = $limit === null ? null : max(0, (int) $limit);
+        $remaining = $normalizedLimit === null ? null : max(0, $normalizedLimit - $used);
+        $percentage = $normalizedLimit === null || $normalizedLimit === 0
+            ? 0
+            : min(100, (int) round(($used / $normalizedLimit) * 100));
+
+        return ['used' => $used, 'limit' => $normalizedLimit, 'remaining' => $remaining, 'percentage' => $percentage];
     }
 
     /**

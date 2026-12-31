@@ -27,7 +27,7 @@ final class ServiceListingRules
         $areas = array_filter(array_map('trim', explode(',', $value)));
 
         return $areas !== [] && collect($areas)->every(
-            fn (string $area): bool => in_array($area, self::AUSTRALIAN_SERVICE_AREAS, true)
+            fn (string $area): bool => self::isAllowedServiceArea($area)
         );
     }
 
@@ -61,7 +61,10 @@ final class ServiceListingRules
                     }
 
                     $areas = array_filter(array_map('trim', explode(',', (string) $value)));
-                    $invalid = array_diff($areas, self::AUSTRALIAN_SERVICE_AREAS);
+                    $invalid = array_values(array_filter(
+                        $areas,
+                        fn (string $area): bool => !self::isAllowedServiceArea($area)
+                    ));
                     if ($invalid !== []) {
                         $fail('The selected service area contains an invalid Australian region.');
                     }
@@ -80,5 +83,22 @@ final class ServiceListingRules
             'videos' => ['nullable', 'array'],
             'videos.*' => ['file', 'mimetypes:video/mp4,video/quicktime,video/x-msvideo,video/x-matroska', 'max:51200'],
         ];
+    }
+
+    private static function isAllowedServiceArea(string $area): bool
+    {
+        if (in_array($area, self::AUSTRALIAN_SERVICE_AREAS, true)) {
+            return true;
+        }
+
+        // The admin selector stores suburb coverage as "Suburb — State".
+        // Validate the state portion while allowing the suburb name to come
+        // from the maintained frontend suburb catalogue.
+        if (!preg_match('/^.+\s—\s(.+)$/u', $area, $matches)) {
+            return false;
+        }
+
+        return in_array(trim($matches[1]), self::AUSTRALIAN_SERVICE_AREAS, true)
+            && trim($matches[1]) !== 'Australia-wide';
     }
 }

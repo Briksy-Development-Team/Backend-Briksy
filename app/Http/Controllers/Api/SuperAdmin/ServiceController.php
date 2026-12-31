@@ -56,6 +56,10 @@ class ServiceController extends Controller
             }
 
             $query->where('organization_id', $organizationId);
+            $organizationCategoryId = $request->user()?->organization?->service_category_id;
+            if ($organizationCategoryId) {
+                $query->where('service_category_id', $organizationCategoryId);
+            }
         }
 
         ApiQueryBuilder::applySearch($query, $request->search(), $request->searchableColumns());
@@ -373,6 +377,13 @@ class ServiceController extends Controller
         $categoryId = $request->validated()['service_category_id'] ?? null;
 
         if (!$categoryId) {
+            if (!$request->user()?->isSuperAdmin() && !$request->user()?->isGlobalStaff()) {
+                $organizationCategoryId = $request->user()?->organization?->service_category_id;
+                if ($organizationCategoryId) {
+                    return ServiceCategory::find($organizationCategoryId);
+                }
+            }
+
             if ($service?->service_category_id) {
                 return $service->serviceCategory ?: ServiceCategory::find($service->service_category_id);
             }
@@ -453,6 +464,14 @@ class ServiceController extends Controller
             403,
             'Services are available only to Trades & Professionals organizations.'
         );
+
+        if (!$user?->isSuperAdmin() && !$user?->isGlobalStaff()) {
+            abort_unless(
+                $organization?->service_category_id,
+                422,
+                'Your professional category is not configured. Please complete onboarding before managing services.'
+            );
+        }
     }
 
     private function assertServiceAreaCapability(Request $request, ?Service $service = null): void

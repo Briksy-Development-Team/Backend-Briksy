@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\SuperAdmin;
 
+use Carbon\Carbon;
 use App\Http\Controllers\Api\Controller;
 use App\Models\CheckoutInvitation;
 use App\Models\Inquiry;
@@ -68,7 +69,7 @@ class CheckoutInvitationController extends Controller
             'token' => $invitation->token,
             'checkout_url' => rtrim((string) env('FRONTEND_APP_URL', env('FRONTEND_URL', config('app.url'))), '/') . '/checkout/invite/' . $invitation->token,
             'plan' => $invitation->plan ? ['id' => $invitation->plan->id, 'name' => $invitation->plan->name, 'billing_cycle' => $invitation->billing_cycle] : null,
-            'customer' => ['name' => $invitation->inquiry?->seeker_name, 'email' => $invitation->inquiry?->seeker_email, 'company_name' => $invitation->inquiry?->company_name],
+            'customer' => ['name' => $invitation->inquiry?->seeker_name, 'email' => $invitation->inquiry?->seeker_email, 'phone' => $invitation->inquiry?->seeker_phone, 'company_name' => $invitation->inquiry?->company_name, 'abn' => $invitation->inquiry?->abn],
             'created_at' => $invitation->created_at?->toISOString(),
             'expires_at' => $invitation->expires_at?->toISOString(),
             'paid_at' => $invitation->paid_at?->toISOString(),
@@ -84,11 +85,14 @@ class CheckoutInvitationController extends Controller
         }
 
         try {
+            $expiresAt = !empty($payload['expires_at'])
+                ? Carbon::parse((string) $payload['expires_at'])->format('Y-m-d H:i:s')
+                : '';
             Mail::html(
                 '<p>Hello ' . e($inquiry->seeker_name ?: 'there') . ',</p>'
                 . '<p>Your Briksy checkout link for the <strong>' . e($payload['plan']['name'] ?? 'selected plan') . '</strong> plan is ready.</p>'
                 . '<p><a href="' . e($payload['checkout_url']) . '">Open secure checkout</a></p>'
-                . '<p>This link expires on ' . e((string) ($payload['expires_at'] ?? '')) . '.</p>'
+                . '<p>This link expires on ' . e($expiresAt) . '.</p>'
                 . '<p>If you were not expecting this email, please contact Briksy.</p>',
                 function ($message) use ($inquiry): void {
                     $message->to($inquiry->seeker_email)->subject('Your Briksy checkout link');

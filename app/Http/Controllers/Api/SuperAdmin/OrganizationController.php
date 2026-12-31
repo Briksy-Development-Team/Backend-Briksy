@@ -40,12 +40,55 @@ class OrganizationController extends Controller
                     ->where('status', PropertyWorkflow::STATUS_PENDING_REVIEW),
             ]);
 
-        ApiQueryBuilder::applySearch($query, $request->search(), $request->searchableColumns());
+        // Organization onboarding stores the admin's email on the users table,
+        // not in organizations.contact_email in every flow. Include linked
+        // users in the global organization search so a newly onboarded account
+        // can be found by the email used during signup.
+        if ($request->filled('search')) {
+            $search = $request->search();
+            $query->where(function ($searchQuery) use ($request, $search): void {
+                foreach ($request->searchableColumns() as $index => $column) {
+                    $method = $index === 0 ? 'where' : 'orWhere';
+                    $searchQuery->{$method}($column, 'like', "%{$search}%");
+                }
+
+                $searchQuery->orWhereHas('users', function ($userQuery) use ($search): void {
+                    $userQuery
+                        ->where('email', 'like', "%{$search}%")
+                        ->orWhere('name', 'like', "%{$search}%");
+                });
+            });
+        }
         ApiQueryBuilder::applyFilters($query, $request->filters(), $request->allowedFilters());
 
-        if ($request->filled('filter.type_slug')) {
-            $typeSlug = $request->string('filter.type_slug')->toString();
-            $query->whereHas('organizationType', fn ($typeQuery) => $typeQuery->where('slug', $typeSlug));
+        $typeSlugs = collect(explode(',', $request->string('filter.type_slug')->toString()))
+            ->map(fn (string $value) => trim($value))
+            ->filter()
+            ->values();
+        $typeSlug = $typeSlugs->first() ?? '';
+        $planFamilyFilter = $request->string('filter.plan_family')->toString();
+        $isAbnVerifiedCategory = in_array($typeSlug, ['trades-professionals', 'builders', 'buyers-agent'], true)
+            || in_array($planFamilyFilter, ['property_owner', 'buyers_agent'], true);
+
+        if ($typeSlugs->isNotEmpty()) {
+            $query->whereHas('organizationType', fn ($typeQuery) => $typeQuery->whereIn('slug', $typeSlugs->all()));
+        }
+
+        if ($request->filled('filter.plan_family')) {
+            $query->whereHas('plan', fn ($planQuery) => $planQuery->where('plan_family', $planFamilyFilter));
+        }
+
+        if ($request->boolean('filter.active_subscription')) {
+            $query->whereHas('currentSubscription', function ($subscriptionQuery): void {
+                $subscriptionQuery
+                    ->whereIn('status', ['active', 'trialing'])
+                    ->where(function ($periodQuery): void {
+                        $periodQuery->whereNull('current_period_start')->orWhere('current_period_start', '<=', now());
+                    })
+                    ->where(function ($periodQuery): void {
+                        $periodQuery->whereNull('current_period_end')->orWhere('current_period_end', '>=', now());
+                    });
+            });
         }
 
         if ($request->filled('filter.service_slug')) {
@@ -94,7 +137,12 @@ class OrganizationController extends Controller
         }
 
         if ($request->filled('filter.business_verification_status')) {
-            $query->where('business_verification_status', $request->string('filter.business_verification_status')->toString());
+            $verificationStatus = $request->string('filter.business_verification_status')->toString();
+            if ($isAbnVerifiedCategory) {
+                $query->where('abn_verified', $verificationStatus === 'verified');
+            } else {
+                $query->where('business_verification_status', $verificationStatus);
+            }
         }
 
         if ($request->filled('filter.review_status')) {

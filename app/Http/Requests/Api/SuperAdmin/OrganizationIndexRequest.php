@@ -40,8 +40,6 @@ class OrganizationIndexRequest extends ApiListRequest
     {
         return [
             'type_id' => 'type_id',
-            'business_type' => 'business_type',
-            'business_verification_status' => 'business_verification_status',
             'is_verified' => 'is_verified',
         ];
     }
@@ -51,6 +49,8 @@ class OrganizationIndexRequest extends ApiListRequest
         return [
             'filter.type_id' => ['nullable', 'uuid', 'exists:organization_types,id'],
             'filter.type_slug' => ['nullable', 'string', 'max:100'],
+            'filter.plan_family' => ['nullable', 'string', 'max:100'],
+            'filter.active_subscription' => ['nullable', 'boolean'],
             'filter.service_slug' => ['nullable', 'string', 'max:100'],
             'filter.service_group_slug' => ['nullable', 'string', 'max:100'],
             'filter.addon_feature' => ['nullable', 'string', 'in:briksy_exclusive,briksy-exclusive'],

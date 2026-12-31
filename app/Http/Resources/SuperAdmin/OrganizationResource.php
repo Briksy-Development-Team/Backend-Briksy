@@ -11,6 +11,12 @@ class OrganizationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $isAbnVerifiedCategory = in_array($this->organizationType?->slug, ['trades-professionals', 'builders', 'buyers-agent'], true)
+            || in_array($this->plan?->plan_family, ['property_owner', 'buyers_agent'], true);
+        $effectiveVerificationStatus = $isAbnVerifiedCategory
+            ? ($this->abn_verified ? 'verified' : 'rejected')
+            : $this->business_verification_status;
+
         return [
             'id' => $this->id,
             'generated_id' => $this->generated_id,
@@ -32,7 +38,7 @@ class OrganizationResource extends JsonResource
             'gst_registered' => (bool) $this->gst_registered,
             'abn_effective_from' => $this->abn_effective_from?->toDateString(),
             'business_type' => $this->business_type,
-            'business_verification_status' => $this->business_verification_status,
+            'business_verification_status' => $effectiveVerificationStatus,
             'plan_id' => $this->plan_id,
             'plan' => $this->whenLoaded('plan', fn () => $this->plan ? [
                 'id' => $this->plan->id,
@@ -85,6 +91,7 @@ class OrganizationResource extends JsonResource
                 'module' => $this->organizationType?->module,
                 'label' => $this->organizationType?->label,
                 'capability_profile' => $this->organizationType?->capability_profile,
+                'plan_family' => $this->organizationType?->plan_family,
                 'is_active' => (bool) ($this->organizationType?->is_active ?? true),
             ]),
             'pending_properties_count' => (int) ($this->pending_properties_count ?? 0),
@@ -100,7 +107,7 @@ class OrganizationResource extends JsonResource
             'ranking_priority' => $this->ranking_priority,
             'avg_org_rating' => $this->avg_org_rating,
             'stripe_customer_id' => $this->stripe_customer_id,
-            'is_verified' => (bool) $this->is_verified,
+            'is_verified' => $isAbnVerifiedCategory ? (bool) $this->abn_verified : (bool) $this->is_verified,
             'status' => $this->deleted_at ? 'Inactive' : 'Active',
             'logo_url' => $this->logo_url,
             'banner_url' => $this->banner_url,

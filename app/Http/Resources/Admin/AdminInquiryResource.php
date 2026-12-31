@@ -18,8 +18,11 @@ class AdminInquiryResource extends JsonResource
 
     public function toArray(Request $request): array
     {
-        $property = $this->whenLoaded('propertyListing', fn () => $this->propertyListing);
-        $organization = $this->whenLoaded('organization', fn () => $this->organization);
+        // Read optional relations only when they are actually loaded. Using
+        // whenLoaded() as an intermediate value can return MissingValue,
+        // which then causes errors when accessing properties such as title.
+        $property = $this->relationLoaded('propertyListing') ? $this->propertyListing : null;
+        $organization = $this->relationLoaded('organization') ? $this->organization : null;
 
         return [
             'id' => $this->id,
@@ -60,6 +63,7 @@ class AdminInquiryResource extends JsonResource
             'plan_id' => $this->plan_id,
             'plan_name' => $this->whenLoaded('plan', fn () => $this->plan?->name),
             'company_name' => $this->company_name,
+            'abn' => $this->abn,
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
             'notes' => $this->whenLoaded('notes', fn () => $this->notes->map(fn ($note): array => [

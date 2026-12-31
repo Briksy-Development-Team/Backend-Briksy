@@ -26,6 +26,7 @@ class Inquiry extends Model
         'organization_id',
         'plan_id',
         'company_name',
+        'abn',
         'staff_id',
         'agent_profile_id',
         'lead_source',

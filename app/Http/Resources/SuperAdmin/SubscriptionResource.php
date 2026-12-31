@@ -9,6 +9,11 @@ class SubscriptionResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $status = $this->status;
+        if (in_array($status, ['active', 'trialing'], true) && $this->current_period_end?->isPast()) {
+            $status = 'expired';
+        }
+
         return [
             'id' => $this->id,
             'organization_id' => $this->organization_id,
@@ -37,7 +42,7 @@ class SubscriptionResource extends JsonResource
             'next_renewal' => $this->current_period_end?->toISOString(),
             'scheduled_change' => null,
             'billing_cycle' => $this->billing_cycle,
-            'status' => $this->status,
+            'status' => $status,
             'currency' => $this->currency,
             'amount' => $this->amount !== null ? (float) $this->amount : null,
             'stripe_customer_id' => $this->stripe_customer_id,

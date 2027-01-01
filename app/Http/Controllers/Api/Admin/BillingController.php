@@ -14,7 +14,6 @@ use App\Models\Subscription;
 use App\Models\SubscriptionAddon;
 use App\Models\SubscriptionPlan;
 use App\Models\SubscriptionEvent;
-use App\Models\PlatformSetting;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -29,6 +28,8 @@ use Stripe\StripeClient;
 use App\Services\Webhooks\WebhookDispatcherService;
 use App\Support\Business\PlanCapabilityResolver;
 use App\Services\Billing\AddonCheckoutService;
+use App\Services\Billing\StripeInvoiceHistoryService;
+use App\Services\Billing\StripeTaxRateService;
 
 class BillingController extends Controller
 {
@@ -87,13 +88,13 @@ class BillingController extends Controller
 
     public function addons(Request $request): JsonResponse
     {
-        $category = $this->planCapabilities->category($request->user());
+        $planFamily = $this->planCapabilities->planFamily($request->user());
         $addons = Addon::query()
             ->where('is_active', true)
-            ->when($category === 'trades-professionals', fn ($query) => $query->where('feature_key', '!=', 'property_management'))
-            ->when($this->planCapabilities->isAgent($request->user()) || $category === 'builders', fn ($query) => $query->where('feature_key', '!=', 'service_management'))
             ->orderBy('sort_order')
-            ->get();
+            ->get()
+            ->filter(fn (Addon $addon): bool => $addon->isAvailableForPlanFamily($planFamily))
+            ->values();
 
         return $this->success([
             'addons' => AddonResource::collection($addons)->resolve(),
@@ -120,6 +121,10 @@ class BillingController extends Controller
         $addons = Addon::query()->whereIn('id', $selected->pluck('addon_id'))->where('is_active', true)->get()->keyBy('id');
         if ($addons->count() !== $selected->pluck('addon_id')->unique()->count()) {
             return response()->json(['success' => false, 'message' => 'One or more selected add-ons are unavailable.'], 422);
+        }
+        $planFamily = $this->planCapabilities->planFamily($request->user());
+        if ($addons->contains(fn (Addon $addon): bool => !$addon->isAvailableForPlanFamily($planFamily))) {
+            return response()->json(['success' => false, 'message' => 'One or more selected add-ons are not available for your business type.'], 422);
         }
 
         $pricedSelections = $selected->map(fn (array $item): array => [
@@ -168,11 +173,13 @@ class BillingController extends Controller
             $organization->update(['stripe_customer_id' => $customerId]);
         }
 
-        $lineItems = $pricedSelections->filter(fn (array $item): bool => (float) ($item['amount'] ?? 0) > 0)->map(function (array $item) use ($addons): array {
+        $addonCurrency = (string) ($addons->first()->currency ?: config('services.stripe.currency', 'AUD'));
+        $taxRateIds = app(StripeTaxRateService::class)->inclusiveTaxRateIds($stripe, $addonCurrency);
+        $lineItems = $pricedSelections->filter(fn (array $item): bool => (float) ($item['amount'] ?? 0) > 0)->map(function (array $item) use ($addons, $taxRateIds): array {
             $addon = $addons[$item['addon_id']];
             $amount = $item['amount'];
             abort_unless($amount !== null && (float) $amount > 0, 422, "Add-on {$addon->name} does not have a purchasable price.");
-            return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $amount * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity']];
+            return ['price_data' => ['currency' => strtolower($addon->currency ?: 'AUD'), 'unit_amount' => (int) round((float) $amount * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $item['quantity'], ...($taxRateIds ? ['tax_rates' => $taxRateIds] : [])];
         })->values()->all();
 
         $session = $stripe->checkout->sessions->create([
@@ -191,7 +198,7 @@ class BillingController extends Controller
                 'addon_purchase' => '1',
                 'addon_invoice_enabled' => '1',
                 'addons' => $selected->toJson(),
-                'currency' => strtoupper((string) ($addons->first()->currency ?? config('services.stripe.currency', 'AUD'))),
+                'currency' => strtoupper($addonCurrency),
             ],
         ]);
 
@@ -217,6 +224,7 @@ class BillingController extends Controller
 
         $billingCycle = $this->normalizeBillingCycle($validated['billing_cycle']);
         $selectedAddons = $this->normalizeSelectedAddons($validated);
+        $requestedAddonIds = $selectedAddons->pluck('addon_id');
         $previousSubscription = $organization->subscriptions()
             ->with('addons.addon')
             ->latest()
@@ -236,17 +244,17 @@ class BillingController extends Controller
         if ($addons->count() !== count($addonIds)) {
             return response()->json(['success' => false, 'message' => 'One or more selected add-ons are invalid or inactive.'], 422);
         }
+        // Only newly requested add-ons are checked, so add-ons carried over
+        // from the previous subscription never block a plan change.
+        if ($addons->only($requestedAddonIds->all())->contains(fn (Addon $addon): bool => !$addon->isAvailableForPlanFamily($planFamily))) {
+            return response()->json(['success' => false, 'message' => 'One or more selected add-ons are not available for your business type.'], 422);
+        }
 
         $currency = $plan->currency ?? config('services.stripe.currency', 'AUD');
-        $taxRate = round((float) (PlatformSetting::query()->where('key', 'tax_rate')->value('value') ?? 0), 4);
-        if ($taxRate < 0 || $taxRate > 100) {
-            return response()->json(['success' => false, 'message' => 'The configured platform tax rate must be between 0 and 100.'], 422);
-        }
         $planAmount = $this->planAmount($plan, $billingCycle);
         $addonAmount = 0.0;
         $lineItems = [];
 
-        $lineItemTaxRates = [];
         $lineItems[] = [
             'price_data' => [
                 'currency' => strtolower($currency),
@@ -264,7 +272,7 @@ class BillingController extends Controller
             }
 
             $quantity = max(1, (int) ($selection['quantity'] ?? 1));
-            $price = $this->addonAmount($addon, $billingCycle);
+            $price = $addon->priceForBillingCycle($billingCycle);
             $addonAmount += $price * $quantity;
 
             $addonItem = [
@@ -294,9 +302,8 @@ class BillingController extends Controller
         }
 
         $stripe = new StripeClient($stripeKey);
-        if ($taxRate > 0) {
-            $taxRateId = $this->getOrCreateInclusiveTaxRate($stripe, $taxRate, strtoupper($currency));
-            $lineItemTaxRates = [$taxRateId];
+        $lineItemTaxRates = app(StripeTaxRateService::class)->inclusiveTaxRateIds($stripe, $currency);
+        if ($lineItemTaxRates) {
             foreach ($lineItems as &$lineItem) {
                 $lineItem['tax_rates'] = $lineItemTaxRates;
             }
@@ -372,7 +379,7 @@ class BillingController extends Controller
                 }
 
                 $quantity = max(1, (int) ($selection['quantity'] ?? 1));
-                $addonAmountForSelection = $this->addonAmount($addon, $billingCycle);
+                $addonAmountForSelection = $addon->priceForBillingCycle($billingCycle);
 
                 SubscriptionAddon::query()->create([
                     'subscription_id' => $subscription->id,
@@ -420,11 +427,11 @@ class BillingController extends Controller
         ], 'Subscription history retrieved successfully.');
     }
 
-    public function invoices(Request $request): JsonResponse
+    public function invoices(Request $request, StripeInvoiceHistoryService $invoiceHistory): JsonResponse
     {
         $organization = $this->organization($request);
         $subscription = $organization->currentSubscription;
-        $customerId = $organization->stripe_customer_id ?: $subscription?->stripe_customer_id;
+        $customerId = $invoiceHistory->customerId($organization);
 
         if (!$customerId || !config('services.stripe.secret') || !class_exists(StripeClient::class)) {
             return $this->success(['invoices' => []], 'Invoice history retrieved successfully.');
@@ -452,27 +459,8 @@ class BillingController extends Controller
                 }
             }
 
-            $invoices = $stripe->invoices->all([
-                'customer' => $customerId,
-                'limit' => 100,
-            ]);
-
             return $this->success([
-                'invoices' => collect($invoices->data)->map(fn ($invoice): array => [
-                    'id' => $invoice->id,
-                    'number' => $invoice->number,
-                    'status' => $invoice->status,
-                    'currency' => strtoupper((string) ($invoice->currency ?? 'AUD')),
-                    'subtotal' => ((float) ($invoice->subtotal ?? 0)) / 100,
-                    'total' => ((float) ($invoice->total ?? 0)) / 100,
-                    'amount_paid' => ((float) ($invoice->amount_paid ?? 0)) / 100,
-                    'created_at' => isset($invoice->created) ? Carbon::createFromTimestamp($invoice->created)->toISOString() : null,
-                    'period_start' => isset($invoice->period_start) ? Carbon::createFromTimestamp($invoice->period_start)->toISOString() : null,
-                    'period_end' => isset($invoice->period_end) ? Carbon::createFromTimestamp($invoice->period_end)->toISOString() : null,
-                    'invoice_pdf' => $invoice->invoice_pdf,
-                    'hosted_invoice_url' => $invoice->hosted_invoice_url,
-                    'member_since' => $organization->created_at?->toISOString(),
-                ])->values()->all(),
+                'invoices' => $invoiceHistory->list($stripe, $organization, $customerId),
             ], 'Invoice history retrieved successfully.');
         } catch (\Throwable $exception) {
             Log::warning('Unable to retrieve invoice history.', [
@@ -639,36 +627,6 @@ class BillingController extends Controller
         return SubscriptionResource::make($subscription)->resolve();
     }
 
-    private function getOrCreateInclusiveTaxRate(StripeClient $stripe, float $percentage, string $currency): string
-    {
-        $rateKey = sprintf('%s:%.4f', $currency, $percentage);
-        $existingRates = $stripe->taxRates->all([
-            'active' => true,
-            'inclusive' => true,
-            'limit' => 100,
-        ]);
-
-        foreach ($existingRates->data as $taxRate) {
-            if (data_get($taxRate->metadata ?? [], 'briksy_platform_rate') === $rateKey) {
-                return $taxRate->id;
-            }
-        }
-
-        $payload = [
-            'display_name' => $currency === 'AUD' ? 'GST' : 'Tax',
-            'description' => sprintf('Briksy platform tax rate %s%% (%s)', $percentage, $currency),
-            'inclusive' => true,
-            'percentage' => $percentage,
-            'metadata' => ['briksy_platform_rate' => $rateKey],
-        ];
-
-        if ($currency === 'AUD') {
-            $payload['country'] = 'AU';
-        }
-
-        return $stripe->taxRates->create($payload)->id;
-    }
-
     /**
      * @return \Illuminate\Support\Collection<int, array{addon_id: string, quantity: int}>
      */
@@ -702,18 +660,6 @@ class BillingController extends Controller
         return (float) ($billingCycle === 'yearly'
             ? ($plan->discountedYearlyPrice() ?? $plan->monthly_price ?? 0)
             : ($plan->monthly_price ?? 0));
-    }
-
-    private function addonAmount(Addon $addon, string $billingCycle): float
-    {
-        return (float) match ($addon->pricing_type) {
-            'yearly' => $addon->yearly_price ?? $addon->monthly_price ?? $addon->one_time_price ?? 0,
-            'monthly' => $addon->monthly_price ?? $addon->one_time_price ?? 0,
-            'one_time' => $addon->one_time_price ?? 0,
-            default => $billingCycle === 'yearly'
-                ? ($addon->yearly_price ?? $addon->monthly_price ?? $addon->one_time_price ?? 0)
-                : ($addon->monthly_price ?? $addon->one_time_price ?? 0),
-        };
     }
 
     private function standaloneAddonAmount(Addon $addon, int $durationMonths): ?float

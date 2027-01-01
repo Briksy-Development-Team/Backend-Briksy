@@ -24,12 +24,12 @@ class SubscriptionPlanController extends Controller
             ->get();
 
         // Add-ons are optional checkout upgrades. If a plan has no explicit
-        // catalogue mapping yet, expose the active global add-on catalogue so
-        // the public checkout never loses the add-ons section.
+        // catalogue mapping yet, fall back to the active global catalogue.
+        // Either way, only offer add-ons relevant to the plan's business type.
         $plans->each(function (SubscriptionPlan $plan) use ($addons): void {
-            if ($plan->addons->isEmpty()) {
-                $plan->setRelation('addons', $addons);
-            }
+            $plan->setRelation('addons', ($plan->addons->isEmpty() ? $addons : $plan->addons)
+                ->filter(fn (Addon $addon): bool => $addon->isAvailableForPlanFamily($plan->plan_family))
+                ->values());
         });
 
         return $this->success(SubscriptionPlanResource::collection($plans), 'Public subscription plans retrieved successfully.');

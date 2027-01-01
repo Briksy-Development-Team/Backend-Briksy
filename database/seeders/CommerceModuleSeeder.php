@@ -174,7 +174,7 @@ class CommerceModuleSeeder extends Seeder
         $settings = [
             ['key' => 'site_name', 'value' => 'Briksy', 'type' => 'string', 'group' => 'branding', 'label' => 'Site Name', 'is_public' => true],
             ['key' => 'support_email', 'value' => 'support@brisky.example', 'type' => 'string', 'group' => 'branding', 'label' => 'Support Email', 'is_public' => true],
-            ['key' => 'tax_rate', 'value' => '18', 'type' => 'number', 'group' => 'billing', 'label' => 'Tax Rate', 'is_public' => false],
+            ['key' => 'tax_rate', 'value' => '10', 'type' => 'number', 'group' => 'billing', 'label' => 'Tax Rate', 'is_public' => false],
             ['key' => 'maintenance_mode', 'value' => 'false', 'type' => 'boolean', 'group' => 'system', 'label' => 'Maintenance Mode', 'is_public' => false],
         ];
 

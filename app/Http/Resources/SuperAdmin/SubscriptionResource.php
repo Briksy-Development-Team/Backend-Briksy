@@ -37,7 +37,7 @@ class SubscriptionResource extends JsonResource
             ] : null),
             'plan_name' => $this->plan?->name,
             'monthly_rate' => $this->billing_cycle === 'yearly'
-                ? ($this->amount !== null ? (float) $this->amount / 12 : null)
+                ? ($this->amount !== null ? round((float) $this->amount / 12, 2) : null)
                 : ($this->amount !== null ? (float) $this->amount : null),
             'next_renewal' => $this->current_period_end?->toISOString(),
             'scheduled_change' => null,

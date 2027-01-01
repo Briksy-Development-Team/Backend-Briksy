@@ -15,6 +15,7 @@ use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\AbnLookupService;
+use App\Services\Billing\StripeTaxRateService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,7 +76,9 @@ class CheckoutInvitationController extends Controller
             'addon_id' => $addon['addon_id'],
             'quantity' => max(1, (int) ($addon['quantity'] ?? 1)),
         ])->values();
-        $availableAddonIds = Addon::query()->where('is_active', true)->pluck('id');
+        $availableAddonIds = Addon::query()->where('is_active', true)->get()
+            ->filter(fn (Addon $addon): bool => $addon->isAvailableForPlanFamily($plan->plan_family))
+            ->pluck('id');
         if ($selectedAddons->pluck('addon_id')->diff($availableAddonIds)->isNotEmpty()) {
             return response()->json(['success' => false, 'message' => 'One or more selected add-ons are not available for this plan.'], 422);
         }
@@ -345,7 +348,7 @@ class CheckoutInvitationController extends Controller
             foreach ($selectedAddons as $selection) {
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];
-                $price = $this->addonAmount($addon, $invitation->billing_cycle);
+                $price = $addon->priceForBillingCycle($invitation->billing_cycle);
                 $addonAmount += $price * $quantity;
                 $addonItem = ['price_data' => ['currency' => strtolower($plan->currency ?? 'AUD'), 'unit_amount' => (int) round($price * 100), 'product_data' => ['name' => $addon->name]], 'quantity' => $quantity];
                 if (in_array($addon->pricing_type, ['monthly', 'yearly'], true)) {
@@ -354,13 +357,19 @@ class CheckoutInvitationController extends Controller
                 $lineItems[] = $addonItem;
             }
             $amount = $planAmount + $addonAmount;
+            // Prices already include GST; the inclusive rate makes Stripe show
+            // the GST component on the invoice without changing the total.
+            $taxRateIds = app(StripeTaxRateService::class)->inclusiveTaxRateIds($stripe, $plan->currency ?? 'AUD');
+            if ($taxRateIds) {
+                $lineItems = array_map(fn (array $item): array => [...$item, 'tax_rates' => $taxRateIds], $lineItems);
+            }
             $session = $stripe->checkout->sessions->create([
                 'mode' => 'subscription', 'customer' => $customerId,
                 'line_items' => $lineItems,
                 'success_url' => $frontend . '/admin/billing/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $frontend . '/checkout/invite/' . $invitation->token . '?cancelled=1',
                 'metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'addons' => $selectedAddons->toJson(), 'amount' => number_format($amount, 2, '.', ''), 'currency' => strtoupper($plan->currency ?? 'AUD')],
-                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id]],
+                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id], ...($taxRateIds ? ['default_tax_rates' => $taxRateIds] : [])],
             ]);
             $invitation->update(['stripe_checkout_session_id' => $session->id]);
             $subscription = Subscription::query()->updateOrCreate(['organization_id' => $organization->id], ['subscription_plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'currency' => $plan->currency ?? 'AUD', 'amount' => $amount, 'stripe_customer_id' => $customerId, 'stripe_checkout_session_id' => $session->id, 'status' => 'incomplete', 'payment_status' => 'pending']);
@@ -368,7 +377,7 @@ class CheckoutInvitationController extends Controller
             foreach ($selectedAddons as $selection) {
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];
-                SubscriptionAddon::query()->create(['subscription_id' => $subscription->id, 'addon_id' => $addon->id, 'quantity' => $quantity, 'amount' => $this->addonAmount($addon, $invitation->billing_cycle) * $quantity, 'billing_cycle' => $invitation->billing_cycle]);
+                SubscriptionAddon::query()->create(['subscription_id' => $subscription->id, 'addon_id' => $addon->id, 'quantity' => $quantity, 'amount' => $addon->priceForBillingCycle($invitation->billing_cycle) * $quantity, 'billing_cycle' => $invitation->billing_cycle]);
             }
             // The checkout form creates the tenant admin account before it
             // sends the customer to Stripe. Return a short-lived admin API
@@ -405,17 +414,5 @@ class CheckoutInvitationController extends Controller
         }
 
         return $this->success($result, 'Checkout session created successfully.');
-    }
-
-    private function addonAmount(Addon $addon, string $billingCycle): float
-    {
-        return (float) match ($addon->pricing_type) {
-            'yearly' => $addon->yearly_price ?? $addon->monthly_price ?? $addon->one_time_price ?? 0,
-            'monthly' => $addon->monthly_price ?? $addon->one_time_price ?? 0,
-            'one_time' => $addon->one_time_price ?? 0,
-            default => $billingCycle === 'yearly'
-                ? ($addon->yearly_price ?? $addon->monthly_price ?? $addon->one_time_price ?? 0)
-                : ($addon->monthly_price ?? $addon->one_time_price ?? 0),
-        };
     }
 }

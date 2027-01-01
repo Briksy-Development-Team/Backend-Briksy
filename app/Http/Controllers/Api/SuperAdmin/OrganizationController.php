@@ -8,6 +8,7 @@ use App\Http\Requests\Api\SuperAdmin\OrganizationStoreRequest;
 use App\Http\Requests\Api\SuperAdmin\OrganizationUpdateRequest;
 use App\Http\Resources\SuperAdmin\OrganizationResource;
 use App\Models\Organization;
+use App\Services\Billing\StripeInvoiceHistoryService;
 use App\Services\NotificationService;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\ReferralService;
@@ -17,6 +18,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
+use Stripe\StripeClient;
 
 class OrganizationController extends Controller
 {
@@ -206,6 +209,29 @@ class OrganizationController extends Controller
             new OrganizationResource($organization),
             'Organization retrieved successfully.'
         );
+    }
+
+    public function invoices(Organization $organization, StripeInvoiceHistoryService $invoiceHistory): JsonResponse
+    {
+        $customerId = $invoiceHistory->customerId($organization);
+        $stripeKey = config('services.stripe.secret');
+        if (!$customerId || !$stripeKey) {
+            return $this->success(['invoices' => []], 'Invoice history retrieved successfully.');
+        }
+
+        try {
+            return $this->success([
+                'invoices' => $invoiceHistory->list(new StripeClient($stripeKey), $organization, $customerId),
+            ], 'Invoice history retrieved successfully.');
+        } catch (\Throwable $exception) {
+            Log::warning('Unable to retrieve invoice history.', [
+                'organization_id' => $organization->id,
+                'customer_id' => $customerId,
+                'message' => $exception->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'message' => 'Unable to retrieve invoice history.'], 502);
+        }
     }
 
     public function store(OrganizationStoreRequest $request): JsonResponse

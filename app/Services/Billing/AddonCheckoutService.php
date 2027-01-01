@@ -11,6 +11,10 @@ use Stripe\StripeClient;
 
 class AddonCheckoutService
 {
+    public function __construct(private readonly StripeTaxRateService $taxRates)
+    {
+    }
+
     public function complete(Session $session, Organization $organization, StripeClient $stripe): void
     {
         if (($session->metadata['addon_purchase'] ?? null) !== '1') {
@@ -105,11 +109,13 @@ class AddonCheckoutService
             }
         }
 
+        $taxRateIds = $this->taxRates->inclusiveTaxRateIds($stripe, $currency);
         $stripe->invoiceItems->create([
             'customer' => $customerId,
             'amount' => $amount,
             'currency' => $currency,
             'description' => 'Briksy add-on purchase',
+            ...($taxRateIds ? ['tax_rates' => $taxRateIds] : []),
             'metadata' => ['checkout_session_id' => $session->id],
         ]);
 

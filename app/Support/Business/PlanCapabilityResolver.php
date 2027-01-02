@@ -62,18 +62,7 @@ final class PlanCapabilityResolver
 
     public function planFamily(User $user): ?string
     {
-        $configuredFamily = $user->organization?->organizationType?->plan_family;
-        if ($configuredFamily) {
-            return $configuredFamily;
-        }
-
-        return match ($this->category($user)) {
-            'real-estate' => 'property_owner',
-            'buyers-agent', 'real-estate-agent' => 'buyers_agent',
-            'builders' => 'builders',
-            'trades-professionals' => 'trades_professional',
-            default => null,
-        };
+        return $user->organization?->organizationType?->resolvedPlanFamily();
     }
 
     public function plan(User $user): ?SubscriptionPlan

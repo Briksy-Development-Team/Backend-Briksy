@@ -39,6 +39,21 @@ class OrganizationType extends Model
         return $this->display_name ?: $this->name;
     }
 
+    /**
+     * The built-in types may have no plan_family saved, so fall back to the
+     * family their slug stands for. Null means any plan is allowed.
+     */
+    public function resolvedPlanFamily(): ?string
+    {
+        return $this->plan_family ?: match ($this->slug) {
+            'real-estate', 'property-management' => 'property_owner',
+            'buyers-agent', 'real-estate-agent' => 'buyers_agent',
+            'builders' => 'builders',
+            'trades-professionals', 'solo-traders' => 'trades_professional',
+            default => null,
+        };
+    }
+
     public function isAgentType(): bool
     {
         return $this->module === 'Agents';

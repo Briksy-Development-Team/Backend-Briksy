@@ -194,7 +194,7 @@ class Organization extends Model
     /** Plans are only sold to organisations of the same plan family. */
     public function supportsPlan(SubscriptionPlan $plan): bool
     {
-        $family = $this->organizationType?->plan_family;
+        $family = $this->organizationType?->resolvedPlanFamily();
 
         return !$plan->plan_family || !$family || $family === $plan->plan_family;
     }

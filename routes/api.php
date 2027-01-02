@@ -96,6 +96,7 @@ Route::prefix('auth')->group(function (): void {
     Route::post('verify-abn', [AbnVerificationController::class, 'store'])->middleware('throttle:abn-verify');
     Route::post('check-mobile', [CheckoutInvitationController::class, 'checkMobile'])->middleware('throttle:abn-verify');
     Route::post('check-abn', [CheckoutInvitationController::class, 'checkAbn'])->middleware('throttle:abn-verify');
+    Route::post('check-plan', [CheckoutInvitationController::class, 'checkPlan'])->middleware('throttle:30,1');
     Route::post('social/{provider}', [SocialAuthController::class, 'login']);
 });
 
@@ -105,8 +106,8 @@ Route::get('service-categories', [ServiceCategoryController::class, 'index']);
 Route::get('agent-types', [AgentTypeController::class, 'index']);
 Route::get('property-types', [PropertyTypeController::class, 'index']);
 Route::get('checkout/{token}', [CheckoutInvitationController::class, 'show']);
-Route::post('checkout/{token}/payment', [CheckoutInvitationController::class, 'payment']);
-Route::post('checkout', [CheckoutInvitationController::class, 'direct']);
+Route::post('checkout/{token}/payment', [CheckoutInvitationController::class, 'payment'])->middleware('throttle:10,1');
+Route::post('checkout', [CheckoutInvitationController::class, 'direct'])->middleware('throttle:10,1');
 Route::post('pricing-inquiries', [CheckoutInvitationController::class, 'inquiry']);
 Route::post('stripe/webhook', [StripeWebhookController::class, 'handle']);
 Route::get('media/{media}', [MediaController::class, 'show'])->name('media.show');
@@ -232,7 +233,6 @@ Route::prefix('admin')->group(function (): void {
         Route::post('auth/logout', [RegistrationController::class, 'logoutSeeker']);
 
         Route::get('plans', [AdminSubscriptionController::class, 'index']);
-        Route::post('plans/{subscriptionPlan}/select', [AdminSubscriptionController::class, 'select']);
         Route::get('subscription', [AdminSubscriptionController::class, 'show']);
 
         Route::get('plan-requests', [AdminPlanRequestController::class, 'index'])->middleware('permission:plan_request.view');

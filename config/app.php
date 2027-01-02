@@ -54,6 +54,10 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Public website/admin address used for links in emails. FRONTEND_URL is
+    // the legacy name, kept as a fallback for older deployments.
+    'frontend_url' => env('FRONTEND_APP_URL') ?: env('FRONTEND_URL') ?: env('APP_URL', 'http://localhost'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

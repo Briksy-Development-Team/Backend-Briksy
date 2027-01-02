@@ -49,6 +49,7 @@ class SubscriptionPlanController extends Controller
             'show_price' => array_key_exists('show_price', $validated)
                 ? (bool) $validated['show_price']
                 : true,
+            'is_private' => $validated['is_private'] ?? false,
             'trial_days' => $validated['trial_days'] ?? null,
             'property_limit' => $validated['propertyLimit'],
             'popular' => $validated['popular'],
@@ -112,6 +113,7 @@ class SubscriptionPlanController extends Controller
             'show_price' => array_key_exists('show_price', $validated)
                 ? (bool) $validated['show_price']
                 : (bool) ($subscriptionPlan->show_price ?? true),
+            'is_private' => $validated['is_private'] ?? $subscriptionPlan->is_private ?? false,
             'trial_days' => $validated['trial_days'] ?? $subscriptionPlan->trial_days,
             'property_limit' => $validated['property_limit'] ?? $subscriptionPlan->property_limit,
             'staff_seat_limit' => $validated['staff_seat_limit'] ?? $subscriptionPlan->staff_seat_limit,

@@ -163,7 +163,7 @@ class InquiryController extends Controller
                     sprintf('%s submitted %s enquiry: %s.', $inquiry->seeker_name, $inquiry->is_urgent ? 'an urgent' : 'an', $inquiry->subject),
                     Inquiry::class,
                     $inquiry->id,
-                    '/admin/inquiries/' . $inquiry->id,
+                    '/admin/inquiry/' . $inquiry->id,
                     $inquiry->is_urgent ? 'high' : 'normal',
                     $authUser?->id,
                     $inquiry->organization_id,

@@ -20,6 +20,7 @@ class SubscriptionPlanResource extends JsonResource
             'currency' => $this->currency ?? 'AUD',
             'billing_enabled' => (bool) ($this->billing_enabled ?? true),
             'show_price' => (bool) ($this->show_price ?? true),
+            'is_private' => (bool) ($this->is_private ?? false),
             'trial_days' => $this->trial_days !== null ? (int) $this->trial_days : null,
             'propertyLimit' => (int) $this->property_limit,
             'popular' => (bool) $this->popular,

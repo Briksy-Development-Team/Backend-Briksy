@@ -93,7 +93,7 @@ final class PlanCapabilityResolver
 
         return SubscriptionPlan::query()
             ->where('plan_family', $family)
-            ->where('is_active', true)
+            ->visibleTo()
             ->orderByRaw('COALESCE(monthly_price, price, 0) asc')
             ->first();
     }

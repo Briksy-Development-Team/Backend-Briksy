@@ -78,7 +78,19 @@ class OrganizationController extends Controller
         }
 
         if ($request->filled('filter.plan_family')) {
-            $query->whereHas('plan', fn ($planQuery) => $planQuery->where('plan_family', $planFamilyFilter));
+            // Businesses that started checkout but have not paid have no plan
+            // yet. List them under the plan they were buying, or their type.
+            $query->where(function ($familyQuery) use ($planFamilyFilter): void {
+                $familyQuery
+                    ->whereHas('plan', fn ($planQuery) => $planQuery->where('plan_family', $planFamilyFilter))
+                    ->orWhere(fn ($unpaidQuery) => $unpaidQuery
+                        ->whereNull('plan_id')
+                        ->where(fn ($matchQuery) => $matchQuery
+                            ->whereHas('subscriptions.plan', fn ($planQuery) => $planQuery->where('plan_family', $planFamilyFilter))
+                            ->orWhereHas('organizationType', fn ($typeQuery) => $typeQuery
+                                ->where('plan_family', $planFamilyFilter)
+                                ->when($planFamilyFilter === 'property_owner', fn ($q) => $q->orWhereIn('slug', ['real-estate', 'property-management'])))));
+            });
         }
 
         if ($request->boolean('filter.active_subscription')) {

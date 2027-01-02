@@ -73,7 +73,7 @@ class BillingController extends Controller
     {
         $planFamily = $this->planCapabilities->planFamily($request->user());
         $plans = SubscriptionPlan::query()
-            ->where('is_active', true)
+            ->visibleTo($request->user()->organization)
             ->when($planFamily, fn ($query) => $query->where('plan_family', $planFamily))
             ->when(!$planFamily, fn ($query) => $query->whereRaw('1 = 0'))
             ->with(['addons' => fn ($query) => $query->where('is_active', true)])
@@ -215,7 +215,7 @@ class BillingController extends Controller
             ->where('plan_family', $planFamily)
             ->findOrFail($validated['plan_id']);
 
-        if (!$plan->is_active) {
+        if (!$plan->isVisibleTo($organization)) {
             return response()->json(['success' => false, 'message' => 'Selected plan is inactive.'], 422);
         }
         if ($plan->billing_enabled === false) {
@@ -494,6 +494,12 @@ class BillingController extends Controller
         $checkoutSession = $stripe->checkout->sessions->retrieve($checkoutSessionId, [
             'expand' => ['subscription', 'payment_intent.payment_method'],
         ]);
+
+        abort_unless(
+            data_get($checkoutSession->metadata, 'organization_id') === $organization->id,
+            403,
+            'This checkout session does not belong to your organization.'
+        );
 
         if ($checkoutSession->status === 'complete' && data_get($checkoutSession->metadata, 'addon_purchase') === '1') {
             abort_unless($checkoutSession->customer === $organization->stripe_customer_id, 403, 'This checkout session does not belong to your organization.');

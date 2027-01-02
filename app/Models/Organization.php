@@ -177,6 +177,28 @@ class Organization extends Model
         return $this->hasMany(Review::class, 'organization_id')->latest();
     }
 
+    /**
+     * Checkout saves the business before payment. If the customer never pays,
+     * the record stays behind without ever having had a plan or a trial. It
+     * must not stop them from coming back and choosing any plan.
+     */
+    public function isUnpaidSignup(): bool
+    {
+        return !$this->plan_id
+            && !$this->trial_started_at
+            && !in_array($this->subscription_status, ['active', 'trialing'], true)
+            && $this->subscriptions()->whereNotNull('stripe_subscription_id')->doesntExist()
+            && CheckoutInvitation::query()->where('organization_id', $this->id)->exists();
+    }
+
+    /** Plans are only sold to organisations of the same plan family. */
+    public function supportsPlan(SubscriptionPlan $plan): bool
+    {
+        $family = $this->organizationType?->plan_family;
+
+        return !$plan->plan_family || !$family || $family === $plan->plan_family;
+    }
+
     public function organizationType(): BelongsTo
     {
         return $this->belongsTo(OrganizationType::class, 'type_id');

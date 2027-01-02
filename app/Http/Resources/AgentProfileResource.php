@@ -65,6 +65,7 @@ class AgentProfileResource extends JsonResource
     private function mediaUrl(Request $request, $media): ?string
     {
         if (!$media?->file_url) return null;
+        if ($request->is('api/admin/*', 'api/super-admin/*')) return $media->previewUrl();
         return rtrim($request->getSchemeAndHttpHost(), '/').'/api/media/'.$media->id;
     }
 }

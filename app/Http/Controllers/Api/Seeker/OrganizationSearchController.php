@@ -509,6 +509,7 @@ class OrganizationSearchController extends Controller
             $query->where(fn ($builder) => $builder->where('name', 'like', "%{$term}%")->orWhere('estate_name', 'like', "%{$term}%")->orWhere('suburb', 'like', "%{$term}%")->orWhere('state', 'like', "%{$term}%"));
         }
         if ($request->filled('state')) $query->where('state', $request->string('state')->toString());
+        if ($request->filled('min_price') || $request->filled('max_price')) $query->where('pricing_status', '!=', 'contact_builder');
         if ($request->filled('min_price')) $query->where('total_price', '>=', (float) $request->input('min_price'));
         if ($request->filled('max_price')) $query->where('total_price', '<=', (float) $request->input('max_price'));
         $items = $query->latest()->paginate(max(1, min($request->integer('per_page', 20), 100)))->withQueryString();
@@ -565,7 +566,7 @@ class OrganizationSearchController extends Controller
                 'category' => $media->document_category ?? 'general',
             ])->values()->all() : [],
             'display_homes' => $design->relationLoaded('displayHomes') ? $design->displayHomes->where('status', 'published')->map(fn (BuilderDisplayHome $item): array => ['id' => $item->id, 'slug' => $item->slug, 'name' => $item->name, 'address' => $item->address, 'suburb' => $item->suburb, 'state' => $item->state, 'postcode' => $item->postcode])->values()->all() : [],
-            'house_land_packages' => $design->relationLoaded('houseLandPackages') ? $design->houseLandPackages->filter(fn (BuilderHouseLandPackage $item): bool => $item->status === 'published' && in_array($item->availability_status, ['available', 'reserved'], true) && $this->landListingAvailable($item->landPropertyListing))->map(fn (BuilderHouseLandPackage $item): array => ['id' => $item->id, 'name' => $item->name, 'slug' => $item->slug, 'total_price' => $item->total_price, 'pricing_status' => $item->pricing_status, 'suburb' => $item->suburb, 'state' => $item->state, 'postcode' => $item->postcode])->values()->all() : [],
+            'house_land_packages' => $design->relationLoaded('houseLandPackages') ? $design->houseLandPackages->filter(fn (BuilderHouseLandPackage $item): bool => $item->status === 'published' && in_array($item->availability_status, ['available', 'reserved'], true) && $this->landListingAvailable($item->landPropertyListing))->map(fn (BuilderHouseLandPackage $item): array => ['id' => $item->id, 'name' => $item->name, 'slug' => $item->slug, 'total_price' => $item->pricing_status === 'contact_builder' ? null : $item->total_price, 'pricing_status' => $item->pricing_status, 'suburb' => $item->suburb, 'state' => $item->state, 'postcode' => $item->postcode])->values()->all() : [],
             'organization' => $design->relationLoaded('organization') && $design->organization ? [
                 'id' => $design->organization->id,
                 'name' => $design->organization->name,
@@ -636,6 +637,10 @@ class OrganizationSearchController extends Controller
     {
         $data = $package->toArray();
         $landListing = $package->landPropertyListing;
+        if ($package->pricing_status === 'contact_builder') {
+            // The builder keeps the saved prices but chose not to publish them.
+            $data = array_merge($data, ['land_price' => null, 'house_price' => null, 'total_price' => null, 'estimated_additional_costs' => null]);
+        }
 
         return array_merge($data, [
             'media' => $this->publicCatalogueMedia($request, $package->media),

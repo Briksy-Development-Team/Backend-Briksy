@@ -208,6 +208,8 @@ class BuilderMarketplaceController extends Controller
         $this->assertLinkedLandListing($data, $request->user()->organization_id);
         $data['organization_id'] = $request->user()->organization_id;
         $data['slug'] = $this->uniquePackageSlug($data['slug'] ?? $data['name'], $data['organization_id']);
+        // The column defaults to "contact_builder", which hides the price.
+        $data['pricing_status'] ??= isset($data['total_price']) ? 'fixed' : 'contact_builder';
         $data['status'] = 'draft';
         return $this->created(BuilderHouseLandPackage::create($data), 'House and land package created successfully.');
     }
@@ -354,11 +356,6 @@ class BuilderMarketplaceController extends Controller
             'images' => ['nullable', 'array', 'max:50'],
         ]);
         $data['state'] = AustralianState::normalize($data['state'] ?? null);
-        if (($data['pricing_status'] ?? null) === 'contact_builder') {
-            $data['land_price'] = null;
-            $data['house_price'] = null;
-            $data['total_price'] = null;
-        }
         return $data;
     }
 

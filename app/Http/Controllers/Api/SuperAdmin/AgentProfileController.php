@@ -6,12 +6,16 @@ use App\Http\Controllers\Api\Controller;
 use App\Http\Resources\AgentProfileResource;
 use App\Models\AgentProfile;
 use App\Models\AgentProfileEvent;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class AgentProfileController extends Controller
 {
+    public function __construct(private readonly NotificationService $notifications)
+    {
+    }
+
     public function index(Request $request): JsonResponse
     {
         $query = AgentProfile::query()->with(['user', 'organization', 'agentType', 'media'])->withCount('properties')->latest();
@@ -24,29 +28,52 @@ class AgentProfileController extends Controller
         return $this->paginated(AgentProfileResource::collection($profiles), $profiles, 'Agent profiles retrieved successfully.');
     }
 
-    public function review(Request $request, AgentProfile $agentProfile): JsonResponse
+    /** Takes a profile off the website. Only a super admin can reinstate it. */
+    public function revoke(Request $request, AgentProfile $agentProfile): JsonResponse
     {
-        $data = $request->validate(['status' => ['required', Rule::in(['approved', 'published', 'rejected', 'suspended', 'unpublished'])], 'reason' => ['nullable', 'string', 'max:2000']]);
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:2000']]);
+        abort_if($agentProfile->isRevoked(), 422, 'This profile is already revoked.');
+
         $from = $agentProfile->status;
-        $to = $data['status'];
-        $agentProfile->update(['status' => $to, 'is_visible' => $to === 'published', 'published_at' => $to === 'published' ? ($agentProfile->published_at ?? now()) : $agentProfile->published_at]);
-        AgentProfileEvent::create(['agent_profile_id' => $agentProfile->id, 'user_id' => $request->user()->id, 'event_type' => 'reviewed', 'from_status' => $from, 'to_status' => $to, 'reason' => $data['reason'] ?? null]);
-        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'organization', 'agentType'])), 'Agent profile status updated.');
+        $agentProfile->update(['status' => 'suspended', 'is_visible' => false]);
+        $this->recordAndNotify($request, $agentProfile, 'revoked', $from, $data['reason'] ?? null);
+
+        return $this->success($this->resource($agentProfile), 'Agent profile revoked.');
     }
 
-    public function archive(Request $request, AgentProfile $agentProfile): JsonResponse
+    public function reinstate(Request $request, AgentProfile $agentProfile): JsonResponse
     {
+        abort_unless($agentProfile->isRevoked(), 422, 'This profile is not revoked.');
+
         $from = $agentProfile->status;
-        $agentProfile->update(['status' => 'archived', 'is_visible' => false]);
-        AgentProfileEvent::create(['agent_profile_id' => $agentProfile->id, 'user_id' => $request->user()->id, 'event_type' => 'archived', 'from_status' => $from, 'to_status' => 'archived']);
-        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'organization', 'agentType'])), 'Agent profile archived successfully.');
+        $agentProfile->publishOrDraft();
+        $this->recordAndNotify($request, $agentProfile, 'reinstated', $from);
+
+        return $this->success($this->resource($agentProfile), 'Agent profile reinstated.');
     }
 
-    public function restore(Request $request, AgentProfile $agentProfile): JsonResponse
+    private function resource(AgentProfile $agentProfile): AgentProfileResource
     {
-        $from = $agentProfile->status;
-        $agentProfile->update(['status' => 'approved', 'is_visible' => false]);
-        AgentProfileEvent::create(['agent_profile_id' => $agentProfile->id, 'user_id' => $request->user()->id, 'event_type' => 'restored', 'from_status' => $from, 'to_status' => 'approved']);
-        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'organization', 'agentType'])), 'Agent profile restored successfully.');
+        return new AgentProfileResource($agentProfile->fresh()->load(['user', 'organization', 'agentType', 'media']));
+    }
+
+    private function recordAndNotify(Request $request, AgentProfile $profile, string $action, ?string $from, ?string $reason = null): void
+    {
+        AgentProfileEvent::create(['agent_profile_id' => $profile->id, 'user_id' => $request->user()->id, 'event_type' => $action, 'from_status' => $from, 'to_status' => $profile->status, 'reason' => $reason]);
+
+        $name = $profile->display_name ?: $profile->user?->name ?: 'An agent';
+        $message = match (true) {
+            $action === 'revoked' => sprintf('The agent profile for %s was removed from the Briksy website.%s', $name, $reason ? ' Reason: '.$reason : ''),
+            $profile->status === 'published' => sprintf('The agent profile for %s is live on the Briksy website again.', $name),
+            default => sprintf('The agent profile for %s was reinstated. Complete the required fields to publish it.', $name),
+        };
+        $title = 'Agent profile '.$action;
+        $payload = $this->notifications->buildPayload('agent_profile_'.$action, $title, $message, AgentProfile::class, $profile->id, '/admin/agent-profiles', 'high', $request->user()->id, $profile->organization_id);
+
+        $this->notifications->notifyAdminsForOrganisation($profile->organization_id, ['required_permission' => 'user.view'] + $payload, $title, 'View agent profiles');
+        if ($profile->user) {
+            // The agent hears about their own profile even without staff-management access.
+            $this->notifications->notifyUser($profile->user, $payload, $title, 'View agent profiles');
+        }
     }
 }

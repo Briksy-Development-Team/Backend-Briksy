@@ -697,6 +697,7 @@ class ServiceController extends Controller
 
         $this->mediaEntitlements->assertUploadAllowed($organization, 'service', 'image', $existingImages, $images);
         $this->mediaEntitlements->assertUploadAllowed($organization, 'service', 'video', $existingVideos, $videos);
+        $this->mediaEntitlements->assertVideoLength($organization, (array) $request->file('videos', []));
     }
 
     private function planError(string $code, string $message): never

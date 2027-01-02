@@ -34,6 +34,9 @@ class MarketingReelService
                     $this->error('PLAN_REELS_LIMIT_REACHED', sprintf('Your current plan allows up to %d marketing shorts/reels.', $limit));
                 }
             }
+            if (!$bypassLimit) {
+                app(PublicMediaEntitlementService::class)->assertVideoLength($organization, $files, PublicMediaEntitlementService::REEL_LENGTH);
+            }
             $order = (int) MarketingReel::query()->where('model_type', $entity::class)->where('model_id', $entity->getKey())->max('sort_order');
             $created = [];
             $paths = [];

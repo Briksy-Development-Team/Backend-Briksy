@@ -586,6 +586,7 @@ class PropertyController extends Controller
             $this->mediaEntitlements->assertUploadAllowed($user->organization, 'property', 'image', $existingImages, $images);
         }
         $this->mediaEntitlements->assertUploadAllowed($user->organization, 'property', 'video', $existingVideos, $videos);
+        $this->mediaEntitlements->assertVideoLength($user->organization, (array) $request->file('videos', []));
     }
 
     private function storageUrl(Request $request, string $path): string

@@ -135,6 +135,7 @@ class AgentProfileController extends Controller
         $videoFiles = count((array) $request->file('videos', []));
         $mediaEntitlements->assertUploadAllowed($agentProfile->organization, 'agent', 'image', (int) $agentProfile->media()->whereIn('media_type', ['agent_photo', 'agent_cover', 'agent_gallery'])->count(), $imageFiles);
         $mediaEntitlements->assertUploadAllowed($agentProfile->organization, 'agent', 'video', (int) $agentProfile->media()->where('media_type', 'agent_video')->count(), $videoFiles);
+        $mediaEntitlements->assertVideoLength($agentProfile->organization, (array) $request->file('videos', []));
         $this->storeAgentMedia($agentProfile, $request, 'photo', 'agent_photo', true);
         $this->storeAgentMedia($agentProfile, $request, 'cover_image', 'agent_cover', true);
         $this->storeAgentMedia($agentProfile, $request, 'gallery', 'agent_gallery');

@@ -4,10 +4,15 @@ namespace App\Services;
 
 use App\Models\Organization;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 
 class PublicMediaEntitlementService
 {
+    public const VIDEO_LENGTH = 'Video Length (seconds)';
+
+    public const REEL_LENGTH = 'Reel Length (seconds)';
+
     /**
      * Resolve the public media limit for an organisation.
      *
@@ -128,6 +133,57 @@ class PublicMediaEntitlementService
                 sprintf('You have reached the maximum number of %s allowed by your current plan.', $label)
             );
         }
+    }
+
+    /**
+     * Reject videos that run longer than the plan allows, before anything is
+     * stored. The seconds are an ordinary plan feature, so super admins can
+     * change them. Plans without the feature have no length limit.
+     */
+    public function assertVideoLength(?Organization $organization, array $files, string $feature = self::VIDEO_LENGTH): void
+    {
+        $files = array_filter($files, static fn (mixed $file): bool => $file instanceof UploadedFile);
+        if ($files === []) {
+            return;
+        }
+
+        $subscription = $organization?->currentSubscription()->with('plan')->first();
+        $row = collect($subscription?->plan?->features ?? [])->first(
+            fn (array $item): bool => $this->normalise((string) ($item['name'] ?? '')) === $this->normalise($feature)
+        );
+        $limit = ($row['enabled'] ?? false) ? (int) ($row['value'] ?? 0) : 0;
+        if ($limit <= 0) {
+            return;
+        }
+
+        foreach ($files as $file) {
+            $seconds = $this->videoSeconds($file);
+            if ($seconds === null) {
+                $this->uploadError(
+                    'VIDEO_LENGTH_UNREADABLE',
+                    sprintf('We could not read the length of "%s". Please upload it as an MP4 or MOV file.', $file->getClientOriginalName())
+                );
+            }
+
+            // Exported clips often run a fraction of a second over.
+            if ($seconds >= $limit + 1) {
+                $this->uploadError(
+                    'PLAN_VIDEO_TOO_LONG',
+                    sprintf('"%s" is %d seconds long. Your current plan allows up to %d seconds.', $file->getClientOriginalName(), (int) round($seconds), $limit)
+                );
+            }
+        }
+    }
+
+    private function videoSeconds(UploadedFile $file): ?float
+    {
+        try {
+            $seconds = (float) ((new \getID3())->analyze($file->getRealPath())['playtime_seconds'] ?? 0);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $seconds > 0 ? $seconds : null;
     }
 
     private function uploadError(string $code, string $message): never

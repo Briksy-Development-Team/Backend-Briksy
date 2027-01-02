@@ -196,6 +196,7 @@ class HomeDesignController extends Controller
         $organization = $request->user()->organization;
         $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'image', $homeDesign->media()->whereIn('media_type', ['image', 'floorplan'])->count(), count($images) + count($floorplans));
         $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'video', $homeDesign->media()->where('media_type', 'video')->count(), count($videos));
+        $this->mediaEntitlements->assertVideoLength($organization, $videos);
         $this->mediaEntitlements->assertUploadAllowed($organization, 'home_design', 'document', $homeDesign->media()->where('media_type', 'document')->count(), count($documents));
         $sortOrder = (int) ($homeDesign->media()->max('sort_order') ?? 0);
         $hasPrimary = $homeDesign->media()->where('media_type', 'image')->where('is_primary', true)->exists();

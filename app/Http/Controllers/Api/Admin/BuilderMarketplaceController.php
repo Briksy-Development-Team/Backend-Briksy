@@ -22,6 +22,7 @@ use App\Support\Properties\PropertyWorkflow;
 use App\Rules\AustralianState;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
 
 class BuilderMarketplaceController extends Controller
@@ -46,10 +47,10 @@ class BuilderMarketplaceController extends Controller
         $data = $request->validate([
             'tagline' => ['nullable', 'string', 'max:180'],
             'short_introduction' => ['nullable', 'string', 'max:2000'],
-            'company_description' => ['nullable', 'string', 'max:30000'],
+            'company_description' => ['nullable', 'string', 'max:2500'],
             'specialisations' => ['nullable', 'array', 'max:30'],
             'specialisations.*' => ['string', 'max:120'],
-            'service_areas' => ['nullable', 'array', 'max:100'],
+            'service_areas' => ['nullable', 'array', 'max:1000'],
             'service_areas.*' => ['string', 'max:150'],
             'brand_colours' => ['nullable', 'array'],
             'brand_colours.*' => ['nullable', 'string', 'max:50'],
@@ -63,6 +64,11 @@ class BuilderMarketplaceController extends Controller
             'years_in_business' => ['nullable', 'integer', 'min:0', 'max:200'],
             'faqs' => ['nullable', 'array', 'max:50'],
         ]);
+        $areaLimit = $this->planCapabilities->resolved($request->user())['limits']['service_areas'] ?? null;
+        if ($areaLimit !== null && count($data['service_areas'] ?? []) > (int) $areaLimit) {
+            throw ValidationException::withMessages(['service_areas' => sprintf('Your plan allows up to %d service areas. You have entered %d.', $areaLimit, count($data['service_areas']))]);
+        }
+
         // Builder profiles are published directly when the current plan
         // includes the public business profile capability. There is no
         // super-admin review step for this profile type.
@@ -437,12 +443,14 @@ class BuilderMarketplaceController extends Controller
         $floorplans = (array) $request->file('floorplans', []);
         $documents = (array) $request->file('documents', []);
         $organization = $request->user()->organization;
-        $relation = $catalogue->media();
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'image', $relation->where('media_type', 'image')->count(), count($images) + count($floorplans));
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'video', $relation->where('media_type', 'video')->count(), count($videos));
-        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'document', $relation->where('media_type', 'document')->count(), count($documents));
-        $sortOrder = (int) ($relation->max('sort_order') ?? 0);
-        $hasPrimary = $relation->where('media_type', 'image')->where('is_primary', true)->exists();
+        // A fresh query each time: where() on one relation adds up, which made
+        // every count after the first come out as zero.
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'image', $catalogue->media()->where('media_type', 'image')->count(), count($images) + count($floorplans));
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'video', $catalogue->media()->where('media_type', 'video')->count(), count($videos));
+        $this->mediaEntitlements->assertVideoLength($organization, $videos);
+        $this->mediaEntitlements->assertUploadAllowed($organization, 'project', 'document', $catalogue->media()->where('media_type', 'document')->count(), count($documents));
+        $sortOrder = (int) ($catalogue->media()->max('sort_order') ?? 0);
+        $hasPrimary = $catalogue->media()->where('media_type', 'image')->where('is_primary', true)->exists();
         $documentCategory = $request->input('document_category', 'general');
         $create = function ($file, string $type, bool $primary = false) use ($catalogue, $foreignKey, &$sortOrder, $directory, $documentCategory): void {
             $path = $file->storePublicly($directory . '/' . $type, 'public');

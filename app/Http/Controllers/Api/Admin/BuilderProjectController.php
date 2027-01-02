@@ -180,6 +180,7 @@ class BuilderProjectController extends Controller
         $existingVideos = $project?->media()->where('media_type', 'video')->count() ?? 0;
         $this->mediaEntitlements->assertUploadAllowed($user->organization, 'project', 'image', $existingImages, $images);
         $this->mediaEntitlements->assertUploadAllowed($user->organization, 'project', 'video', $existingVideos, $videos);
+        $this->mediaEntitlements->assertVideoLength($user->organization, (array) $request->file('videos', []));
     }
 
     private function storeProjectMedia(BuilderProject $project, Request $request): void

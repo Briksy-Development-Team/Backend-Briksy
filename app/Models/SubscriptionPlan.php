@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -25,6 +26,7 @@ class SubscriptionPlan extends Model
         'currency',
         'billing_enabled',
         'show_price',
+        'is_private',
         'stripe_monthly_price_id',
         'stripe_yearly_price_id',
         'trial_days',
@@ -47,6 +49,7 @@ class SubscriptionPlan extends Model
             'yearly_price' => 'decimal:2',
             'billing_enabled' => 'boolean',
             'show_price' => 'boolean',
+            'is_private' => 'boolean',
             'trial_days' => 'integer',
             'price' => 'integer',
             'property_limit' => 'integer',
@@ -56,6 +59,31 @@ class SubscriptionPlan extends Model
             'features' => 'array',
             'permissions' => 'array',
         ];
+    }
+
+    /**
+     * Active plans a business may see. Private plans are negotiated for one
+     * customer, so only the organisation already on one can see it.
+     */
+    public function scopeVisibleTo(Builder $query, ?Organization $organization = null): void
+    {
+        $query->where('is_active', true)->where(function (Builder $query) use ($organization): void {
+            $query->where('is_private', false);
+            if ($organization?->plan_id) {
+                $query->orWhere('id', $organization->plan_id);
+            }
+        });
+    }
+
+    public function isVisibleTo(?Organization $organization): bool
+    {
+        return $this->is_active && (!$this->is_private || ($organization && $organization->plan_id === $this->id));
+    }
+
+    /** The website shows "Contact us" instead of a price for these plans. */
+    public function hidesPrice(): bool
+    {
+        return $this->show_price === false || $this->billing_enabled === false;
     }
 
     public function discountedYearlyPrice(): ?float

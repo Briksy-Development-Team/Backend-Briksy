@@ -28,6 +28,7 @@ use Stripe\StripeClient;
 use App\Services\Webhooks\WebhookDispatcherService;
 use App\Support\Business\PlanCapabilityResolver;
 use App\Services\Billing\AddonCheckoutService;
+use App\Services\Billing\CheckoutActivationService;
 use App\Services\Billing\StripeInvoiceHistoryService;
 use App\Services\Billing\StripeTaxRateService;
 
@@ -35,7 +36,10 @@ class BillingController extends Controller
 {
     use AppliesOrganizationScope;
 
-    public function __construct(private readonly PlanCapabilityResolver $planCapabilities)
+    public function __construct(
+        private readonly PlanCapabilityResolver $planCapabilities,
+        private readonly CheckoutActivationService $activation,
+    )
     {
     }
 
@@ -73,7 +77,7 @@ class BillingController extends Controller
     {
         $planFamily = $this->planCapabilities->planFamily($request->user());
         $plans = SubscriptionPlan::query()
-            ->where('is_active', true)
+            ->visibleTo($request->user()->organization)
             ->when($planFamily, fn ($query) => $query->where('plan_family', $planFamily))
             ->when(!$planFamily, fn ($query) => $query->whereRaw('1 = 0'))
             ->with(['addons' => fn ($query) => $query->where('is_active', true)])
@@ -215,7 +219,7 @@ class BillingController extends Controller
             ->where('plan_family', $planFamily)
             ->findOrFail($validated['plan_id']);
 
-        if (!$plan->is_active) {
+        if (!$plan->isVisibleTo($organization)) {
             return response()->json(['success' => false, 'message' => 'Selected plan is inactive.'], 422);
         }
         if ($plan->billing_enabled === false) {
@@ -356,21 +360,17 @@ class BillingController extends Controller
         ]);
 
         DB::transaction(function () use ($organization, $plan, $billingCycle, $session, $customerId, $planAmount, $addonAmount, $addons, $selectedAddons, $currency, $amount): void {
-            $subscription = Subscription::query()->updateOrCreate(
-                ['organization_id' => $organization->id],
-                [
-                    'subscription_plan_id' => $plan->id,
-                    'billing_cycle' => $billingCycle,
-                    'currency' => $currency,
-                    'amount' => $amount,
-                    'stripe_customer_id' => $customerId,
-                    'stripe_checkout_session_id' => $session->id,
-                    'status' => 'incomplete',
-                    'payment_status' => 'pending',
-                ]
-            );
-
-            $subscription->addons()->delete();
+            $subscription = $this->activation->recordPending($organization, [
+                'subscription_plan_id' => $plan->id,
+                'billing_cycle' => $billingCycle,
+                'currency' => $currency,
+                'amount' => $amount,
+                'stripe_customer_id' => $customerId,
+                'stripe_checkout_session_id' => $session->id,
+            ]);
+            if (!$subscription) {
+                return;
+            }
 
             foreach ($selectedAddons as $selection) {
                 $addon = $addons->get($selection['addon_id']);
@@ -495,6 +495,12 @@ class BillingController extends Controller
             'expand' => ['subscription', 'payment_intent.payment_method'],
         ]);
 
+        abort_unless(
+            data_get($checkoutSession->metadata, 'organization_id') === $organization->id,
+            403,
+            'This checkout session does not belong to your organization.'
+        );
+
         if ($checkoutSession->status === 'complete' && data_get($checkoutSession->metadata, 'addon_purchase') === '1') {
             abort_unless($checkoutSession->customer === $organization->stripe_customer_id, 403, 'This checkout session does not belong to your organization.');
             app(AddonCheckoutService::class)->complete($checkoutSession, $organization->fresh(['currentSubscription']), $stripe);
@@ -545,12 +551,6 @@ class BillingController extends Controller
                 ])
                 : null;
 
-            $planId = data_get($checkoutSession->metadata, 'plan_id');
-            $billingCycle = $this->normalizeBillingCycle((string) data_get($checkoutSession->metadata, 'billing_cycle', 'monthly'));
-            $amount = data_get($checkoutSession->metadata, 'amount');
-            $amount = $amount !== null ? (float) $amount : ((float) ($stripeSubscription?->items->data[0]->price->unit_amount ?? 0)) / 100;
-            $currency = strtoupper((string) data_get($checkoutSession->metadata, 'currency', $stripeSubscription?->currency ?? config('services.stripe.currency', 'AUD')));
-            $plan = $planId ? SubscriptionPlan::query()->find($planId) : null;
             $latestInvoice = $stripeSubscription?->latest_invoice ?? null;
             $paymentIntent = is_object($latestInvoice) ? ($latestInvoice->payment_intent ?? null) : null;
             $paymentMethod = is_object($paymentIntent) ? ($paymentIntent->payment_method ?? null) : null;
@@ -561,33 +561,8 @@ class BillingController extends Controller
                 ])->filter()->join(' • ');
             }
 
-            $subscription = Subscription::query()->updateOrCreate(
-                ['organization_id' => $organization->id],
-                [
-                    'subscription_plan_id' => $plan?->id ?? $subscription?->subscription_plan_id,
-                    'billing_cycle' => $billingCycle,
-                    'currency' => $currency,
-                    'amount' => $amount,
-                    'stripe_customer_id' => $checkoutSession->customer,
-                    'stripe_subscription_id' => $stripeSubscription?->id ?? null,
-                    'stripe_checkout_session_id' => $checkoutSessionId,
-                    'latest_invoice_id' => is_object($latestInvoice)
-                        ? ($latestInvoice->id ?? null)
-                        : ($latestInvoice ?? $checkoutSession->invoice ?? null),
-                    'status' => $stripeSubscription?->status ?? 'active',
-                    'payment_status' => $checkoutSession->payment_status ?? 'paid',
-                    'current_period_start' => isset($stripeSubscription?->current_period_start) ? Carbon::createFromTimestamp($stripeSubscription->current_period_start) : null,
-                    'current_period_end' => isset($stripeSubscription?->current_period_end) ? Carbon::createFromTimestamp($stripeSubscription->current_period_end) : null,
-                ]
-            );
-
-            if ($plan && in_array($subscription->status, ['active', 'trialing'], true)) {
-                $organization->update([
-                    'plan_id' => $plan->id,
-                    'subscription_status' => $subscription->status,
-                    'subscription_activated_at' => now(),
-                ]);
-            }
+            $subscription = $this->activation->activateSession($organization, $checkoutSession, $stripe);
+            $organization->refresh();
         }
 
         $organization->load(['plan', 'currentSubscription']);

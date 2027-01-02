@@ -17,7 +17,7 @@ class SubscriptionPlanController extends Controller
             ->get();
 
         $plans = SubscriptionPlan::query()
-            ->where('is_active', true)
+            ->visibleTo()
             ->with(['addons' => fn ($query) => $query->where('is_active', true)->orderBy('sort_order')])
             ->orderBy('plan_family')
             ->orderBy('ranking_priority')
@@ -32,6 +32,13 @@ class SubscriptionPlanController extends Controller
                 ->values());
         });
 
-        return $this->success(SubscriptionPlanResource::collection($plans), 'Public subscription plans retrieved successfully.');
+        // This endpoint is public, so a hidden price must not be in the
+        // response at all, not just hidden by the website.
+        $data = $plans->map(fn (SubscriptionPlan $plan): array => [
+            ...(new SubscriptionPlanResource($plan))->resolve(),
+            ...($plan->hidesPrice() ? ['price' => null, 'monthly_price' => null, 'yearly_price' => null] : []),
+        ])->all();
+
+        return $this->success($data, 'Public subscription plans retrieved successfully.');
     }
 }

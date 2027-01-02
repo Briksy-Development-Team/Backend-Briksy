@@ -9,35 +9,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class AdminPropertyListingResource extends JsonResource
 {
-    private function normalizeMediaUrl(Request $request, ?string $url, ?string $mediaId = null): ?string
-    {
-        if (! $url) {
-            return null;
-        }
-
-        $publicMediaUrl = $mediaId ? rtrim($request->getSchemeAndHttpHost(), '/')."/api/media/{$mediaId}" : null;
-
-        if (str_starts_with($url, 'http://') || str_starts_with($url, 'https://')) {
-            $path = parse_url($url, PHP_URL_PATH);
-
-            if (is_string($path) && str_contains($path, '/storage/')) {
-                return $publicMediaUrl ?? rtrim($request->getSchemeAndHttpHost(), '/').$path;
-            }
-
-            return $url;
-        }
-
-        if (str_starts_with($url, '/')) {
-            if (str_contains($url, '/storage/')) {
-                return $publicMediaUrl ?? rtrim($request->getSchemeAndHttpHost(), '/').$url;
-            }
-
-            return rtrim($request->getSchemeAndHttpHost(), '/').$url;
-        }
-
-        return $publicMediaUrl ?? rtrim($request->getSchemeAndHttpHost(), '/').'/'.ltrim($url, '/');
-    }
-
     public function toArray(Request $request): array
     {
         $measurements = PropertyTypeApplicability::measurements($this->propertyType);
@@ -136,7 +107,7 @@ class AdminPropertyListingResource extends JsonResource
                     ->where('media_type', 'image')
                     ->map(fn ($media): array => [
                         'id' => $media->id,
-                        'url' => $this->normalizeMediaUrl($request, $media->file_url, (string) $media->id),
+                        'url' => $media->previewUrl(),
                         'is_primary' => (bool) $media->is_primary,
                         'sort_order' => (int) $media->sort_order,
                     ])
@@ -169,7 +140,7 @@ class AdminPropertyListingResource extends JsonResource
                     ->where('media_type', 'video')
                     ->map(fn ($media): array => [
                         'id' => $media->id,
-                        'url' => $this->normalizeMediaUrl($request, $media->file_url, (string) $media->id),
+                        'url' => $media->previewUrl(),
                         'is_primary' => (bool) $media->is_primary,
                         'sort_order' => (int) $media->sort_order,
                     ])
@@ -198,7 +169,7 @@ class AdminPropertyListingResource extends JsonResource
                 ])->values()->all()),
             'floorplan' => $this->whenLoaded('media', function () use ($request): ?array {
                 $floorplan = $this->media->firstWhere('media_type', 'floorplan');
-                return $floorplan ? ['id' => $floorplan->id, 'url' => $this->normalizeMediaUrl($request, $floorplan->file_url, (string) $floorplan->id)] : null;
+                return $floorplan ? ['id' => $floorplan->id, 'url' => $floorplan->previewUrl()] : null;
             }),
             'creator' => $this->whenLoaded('creator', function (): array {
                 return [

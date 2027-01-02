@@ -82,7 +82,7 @@ class PlatformNotification extends Notification
             return $actionUrl;
         }
 
-        $base = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', config('app.url'))), '/');
+        $base = rtrim((string) config('app.frontend_url'), '/');
 
         return $base . '/' . ltrim($actionUrl, '/');
     }

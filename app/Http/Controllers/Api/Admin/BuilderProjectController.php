@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Rules\AustralianPostcode;
 use App\Http\Controllers\Api\Controller;
 use App\Http\Resources\Admin\AdminBuilderProjectResource;
 use App\Models\BuilderProject;
@@ -143,7 +144,7 @@ class BuilderProjectController extends Controller
             'features.*' => ['required', 'string', 'max:80'],
             'location' => ['nullable', 'string', 'max:150'],
             'state' => ['nullable', new AustralianState],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'images' => ['nullable', 'array', 'max:50'],

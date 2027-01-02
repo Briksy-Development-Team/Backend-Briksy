@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\URL;
 
 class Media extends Model
 {
@@ -31,6 +32,44 @@ class Media extends Model
         'is_primary',
         'sort_order',
     ];
+
+    /**
+     * Link the admin and super admin portals use to show this file. Image tags
+     * cannot send a login token, so the link is signed. That lets owners see
+     * files on drafts, which the public link refuses. The signature ignores the
+     * host so it also works behind a proxy, and the expiry is rounded so the
+     * browser can cache the file.
+     */
+    public function previewUrl(): ?string
+    {
+        if (!$this->file_url) {
+            return null;
+        }
+
+        $path = (string) parse_url($this->file_url, PHP_URL_PATH);
+        if (preg_match('#^https?://#i', $this->file_url) && !str_contains($path, '/storage/')) {
+            return $this->file_url;
+        }
+
+        return rtrim(request()->getSchemeAndHttpHost(), '/').URL::temporarySignedRoute(
+            'media.show',
+            now()->startOfHour()->addHours(24),
+            ['media' => $this->id, 'context' => 'admin'],
+            absolute: false,
+        );
+    }
+
+    public function toArray(): array
+    {
+        $data = parent::toArray();
+
+        // Controllers that return the model itself check ownership first.
+        if (request()->is('api/admin/*', 'api/super-admin/*') && request()->user()) {
+            $data['url'] = $this->previewUrl();
+        }
+
+        return $data;
+    }
 
     public function propertyListing(): BelongsTo
     {

@@ -47,7 +47,7 @@ class BuyerBriefController extends Controller
         if ((int) $limit > 0 && $used >= (int) $limit) {
             throw new HttpResponseException(response()->json(['success' => false, 'code' => 'PLAN_BUYER_BRIEF_LIMIT_REACHED', 'message' => sprintf('Your plan allows up to %d buyer briefs.', $limit)], 422));
         }
-        $data = $request->validate(['client_name' => ['required','string','max:150'], 'client_email' => ['nullable','email'], 'status' => ['nullable','string','max:30'], 'budget_min' => ['nullable','integer','min:0'], 'budget_max' => ['nullable','integer','min:0'], 'preferred_locations' => ['nullable','array'], 'preferences' => ['nullable','array'], 'notes' => ['nullable','string']]);
+        $data = $this->validated($request);
         $data['organization_id'] = $request->user()->organization_id; $data['created_by'] = $request->user()->id;
         return $this->created(BuyerBrief::create($data), 'Buyer brief created successfully.');
     }
@@ -66,16 +66,7 @@ class BuyerBriefController extends Controller
     {
         $brief = BuyerBrief::where('organization_id', $request->user()->organization_id)
             ->findOrFail($id);
-        $data = $request->validate([
-            'client_name' => ['required', 'string', 'max:150'],
-            'client_email' => ['nullable', 'email'],
-            'status' => ['nullable', 'string', 'max:30'],
-            'budget_min' => ['nullable', 'integer', 'min:0'],
-            'budget_max' => ['nullable', 'integer', 'min:0'],
-            'preferred_locations' => ['nullable', 'array'],
-            'preferences' => ['nullable', 'array'],
-            'notes' => ['nullable', 'string'],
-        ]);
+        $data = $this->validated($request);
         $brief->update($data);
 
         return $brief->fresh();
@@ -88,5 +79,19 @@ class BuyerBriefController extends Controller
         $brief->delete();
 
         return response()->json(['success' => true, 'message' => 'Buyer brief deleted successfully.']);
+    }
+
+    private function validated(Request $request): array
+    {
+        return $request->validate([
+            'client_name' => ['required', 'string', 'max:150'],
+            'client_email' => ['nullable', 'email'],
+            'status' => ['nullable', 'string', 'max:30'],
+            'budget_min' => ['nullable', 'integer', 'min:0'],
+            'budget_max' => ['nullable', 'integer', 'min:0', ...($request->filled('budget_min') ? ['gte:budget_min'] : [])],
+            'preferred_locations' => ['nullable', 'array'],
+            'preferences' => ['nullable', 'array'],
+            'notes' => ['nullable', 'string'],
+        ], ['budget_max.gte' => 'The maximum budget must be the same as or more than the minimum budget.']);
     }
 }

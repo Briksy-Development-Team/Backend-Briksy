@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Rules\AustralianPostcode;
 use App\Models\CheckoutInvitation;
 use App\Models\Addon;
 use App\Models\Inquiry;
@@ -16,10 +17,12 @@ use App\Models\User;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\AbnLookupService;
 use App\Services\Billing\StripeTaxRateService;
+use App\Services\Billing\CheckoutActivationService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Stripe\StripeClient;
@@ -30,10 +33,15 @@ class CheckoutInvitationController extends Controller
     {
         $data = $request->validate([
             'mobile_number' => ['required', 'string', 'max:30', 'regex:/^\+61(?:\s?4)(?:\s?\d){8}$/'],
+            'email' => ['nullable', 'email', 'max:150'],
         ]);
 
+        // A returning customer may reuse the details on their own account.
         return response()->json([
-            'available' => !User::query()->where('mobile_number', $data['mobile_number'])->exists(),
+            'available' => !User::query()
+                ->where('mobile_number', $data['mobile_number'])
+                ->when($data['email'] ?? null, fn ($query, $email) => $query->where('email', '!=', $email))
+                ->exists(),
         ]);
     }
 
@@ -41,11 +49,72 @@ class CheckoutInvitationController extends Controller
     {
         $data = $request->validate([
             'abn' => ['required', 'string', 'regex:/^\d{11}$/'],
+            'email' => ['nullable', 'email', 'max:150'],
         ]);
 
         return response()->json([
-            'available' => !Organization::query()->where('abn', $data['abn'])->exists(),
+            'available' => !Organization::query()
+                ->where('abn', $data['abn'])
+                ->when($data['email'] ?? null, fn ($query, $email) => $query->whereDoesntHave('users', fn ($users) => $users->where('email', $email)))
+                ->exists(),
         ]);
+    }
+
+    /**
+     * Lets the checkout form warn about an incompatible plan before submit.
+     */
+    public function checkPlan(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:150'],
+            'plan_id' => ['required', 'uuid', 'exists:subscription_plans,id'],
+        ]);
+
+        $plan = SubscriptionPlan::query()->findOrFail($data['plan_id']);
+        $user = User::query()->where('email', $data['email'])->first();
+        $organization = $user?->organization;
+        $available = !$organization || $organization->supportsPlan($plan) || $organization->isUnpaidSignup();
+
+        return response()->json([
+            'available' => $available,
+            'message' => $available ? null : $this->planMismatchMessage($plan),
+            'requires_password' => $user !== null && !$this->isSignedInAs($request, $user),
+        ]);
+    }
+
+    private function isSignedInAs(Request $request, User $user): bool
+    {
+        return $request->user('sanctum')?->id === $user->id;
+    }
+
+    /**
+     * Checkout signs the customer in to the business portal, so an existing
+     * account may only be used by someone who can prove it is theirs.
+     */
+    private function authorizeCheckoutAccount(Request $request, string $email, ?string $password): void
+    {
+        $user = User::query()->where('email', $email)->first();
+        if (!$user) {
+            return;
+        }
+
+        if (!$this->isSignedInAs($request, $user) && (blank($password) || !Hash::check($password, $user->password_hash))) {
+            throw ValidationException::withMessages(['password' => 'This email already has a Briksy account. Enter the password for that account, or log in first.']);
+        }
+
+        if ($user->hasAnyRole(['super_admin', 'super_admin_employee'])) {
+            throw ValidationException::withMessages(['email' => 'Briksy staff accounts cannot be used to buy a plan. Use a different email.']);
+        }
+
+        // Checkout makes the buyer the owner (admin) of the business.
+        if ($user->organization_id && $user->hasRole('admin_staff') && !$user->hasRole('admin')) {
+            throw ValidationException::withMessages(['email' => 'This email belongs to a staff member. Ask your business owner to manage the plan, or use a different email.']);
+        }
+    }
+
+    private function planMismatchMessage(SubscriptionPlan $plan): string
+    {
+        return "This email belongs to an existing account with a different business type, so it can't be used for the {$plan->name} plan. Use a different email, or choose a plan that matches your business type.";
     }
 
     public function direct(Request $request): JsonResponse
@@ -62,15 +131,19 @@ class CheckoutInvitationController extends Controller
             'abn_number' => ['required', 'string', 'regex:/^\d{11}$/'],
             'address' => ['required', 'string', 'max:255'],
             'state' => ['required', 'string', 'max:50'],
-            'postcode' => ['required', 'string', 'max:10'],
+            'postcode' => ['required', new AustralianPostcode],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'addons' => ['nullable', 'array'],
             'addons.*.addon_id' => ['required', 'uuid', 'exists:addons,id'],
             'addons.*.quantity' => ['nullable', 'integer', 'min:1'],
         ]);
 
+        $this->authorizeCheckoutAccount($request, $data['email'], $data['password'] ?? null);
+
         $plan = SubscriptionPlan::query()->findOrFail($data['plan_id']);
-        abort_unless($plan->is_active && $plan->billing_enabled !== false, 422, 'The selected plan is not available for online checkout.');
+        // Hidden-price and private plans are only sold through a checkout link
+        // created by a super admin, which goes straight to payment().
+        abort_unless($plan->isVisibleTo(null) && !$plan->hidesPrice(), 422, 'The selected plan is not available for online checkout.');
 
         $selectedAddons = collect($data['addons'] ?? [])->map(fn (array $addon): array => [
             'addon_id' => $addon['addon_id'],
@@ -125,7 +198,7 @@ class CheckoutInvitationController extends Controller
         // It must remain available for checkout-enabled plans as well, because
         // the pricing page's "Talk to Our Team" action can be used before a
         // customer is ready to purchase.
-        abort_unless($plan->is_active, 422, 'This plan is no longer available.');
+        abort_unless($plan->isVisibleTo(null), 422, 'This plan is no longer available.');
         $user = $request->user('sanctum');
         $inquiry = Inquiry::query()->create([
             'reference_no' => app(DynamicIdGeneratorService::class)->generate('inquiries'),
@@ -231,9 +304,6 @@ class CheckoutInvitationController extends Controller
         $invitation = CheckoutInvitation::query()->with(['plan', 'inquiry', 'organization'])->where('token', $token)->first();
         if (!$invitation) return response()->json(['success' => false, 'message' => 'Checkout link not found.'], 404);
         if ($invitation->status === 'active' && now()->greaterThanOrEqualTo($invitation->expires_at)) $invitation->update(['status' => 'expired']);
-        $claimed = CheckoutInvitation::query()->whereKey($invitation->id)->where('status', 'active')->where('expires_at', '>', now())->update(['status' => 'payment_pending']);
-        if ($claimed !== 1) return response()->json(['success' => false, 'message' => $invitation->status === 'expired' ? 'This checkout link has expired. Please contact Briksy to request a new checkout link.' : 'This checkout link is already being processed or has already been used.'], 409);
-        $invitation->refresh()->load(['plan', 'inquiry', 'organization']);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -245,9 +315,10 @@ class CheckoutInvitationController extends Controller
             'abn_number' => ['nullable', 'string', 'regex:/^\d{11}$/'],
             'address' => ['nullable', 'string', 'max:255'],
             'state' => ['nullable', 'string', 'max:50'],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
+        $this->authorizeCheckoutAccount($request, $data['email'], $data['password'] ?? null);
 
         $stripeKey = config('services.stripe.secret');
         if (!$stripeKey || !class_exists(StripeClient::class)) return response()->json(['success' => false, 'message' => 'Stripe checkout is not configured.'], 422);
@@ -264,24 +335,33 @@ class CheckoutInvitationController extends Controller
             }
         }
 
+        // Claim the link only once the request is valid, so a customer who
+        // corrects a mistake can submit the same link again.
+        $claimed = CheckoutInvitation::query()->whereKey($invitation->id)->where('status', 'active')->where('expires_at', '>', now())->update(['status' => 'payment_pending']);
+        if ($claimed !== 1) return response()->json(['success' => false, 'message' => $invitation->status === 'expired' ? 'This checkout link has expired. Please contact Briksy to request a new checkout link.' : 'This checkout link is already being processed or has already been used.'], 409);
+        $invitation->refresh()->load(['plan', 'inquiry', 'organization']);
+
         try {
             $result = DB::transaction(function () use ($data, $invitation, $plan, $stripeKey, $serviceCategory): array {
             $user = User::query()->where('email', $data['email'])->first();
             if (!$user) {
-                if (blank($data['password'])) throw ValidationException::withMessages(['password' => 'A password is required for a new account.']);
+                if (blank($data['password'] ?? null)) throw ValidationException::withMessages(['password' => 'A password is required for a new account.']);
                 $user = User::query()->create([
                     'name' => $data['name'], 'email' => $data['email'],
-                    'password_hash' => $data['password'] ?? Str::random(32),
+                    'password_hash' => $data['password'],
                 ]);
             } else {
                 $user->update(['name' => $data['name'], 'mobile_number' => $data['phone']]);
             }
 
             $organization = $user->organization;
-            if ($organization) {
+            // An abandoned, never paid signup is filled in again from this
+            // form, so the customer can change plan or business details.
+            $unpaidSignup = $organization?->isUnpaidSignup() ? $organization : null;
+            if ($organization && !$unpaidSignup) {
                 $organization->loadMissing('organizationType');
-                if ($plan->plan_family && $organization->organizationType?->plan_family && $organization->organizationType->plan_family !== $plan->plan_family) {
-                    throw ValidationException::withMessages(['plan_id' => 'This plan is not available for your organization type.']);
+                if (!$organization->supportsPlan($plan)) {
+                    throw ValidationException::withMessages(['plan_id' => $this->planMismatchMessage($plan)]);
                 }
                 if ($serviceCategory && $organization->service_category_id && $organization->service_category_id !== $serviceCategory->id) {
                     throw ValidationException::withMessages(['service_category_id' => 'This account is already registered under a different professional category.']);
@@ -290,7 +370,7 @@ class CheckoutInvitationController extends Controller
                     $organization->update(['service_category_id' => $serviceCategory->id]);
                 }
             }
-            if (!$organization) {
+            if (!$organization || $unpaidSignup) {
                 if (blank($data['business_type']) || blank($data['abn_number'])) {
                     throw ValidationException::withMessages(['business_type' => 'Business type and ABN are required to create a business account.', 'abn_number' => 'ABN is required to create a business account.']);
                 }
@@ -303,20 +383,28 @@ class CheckoutInvitationController extends Controller
                     'buyers_agent' => 'buyers-agent',
                     'builders' => 'builders',
                     'trades_professional' => 'trades-professionals',
-                    default => $data['business_type'] === 'company' ? 'builders' : ($data['business_type'] === 'solo_trader' ? 'trades-professionals' : 'real-estate'),
+                    // The plan decides the category. business_type only says how
+                    // the business is registered (company, sole trader, ...).
+                    default => 'real-estate',
                 };
                 $type = OrganizationType::query()->where('slug', $typeSlug)->first() ?? OrganizationType::query()->firstOrFail();
                 $slug = Str::slug($data['company_name']);
                 $base = $slug; $suffix = 1;
-                while (Organization::query()->where('slug', $slug)->exists()) $slug = $base . '-' . $suffix++;
-                $organization = Organization::query()->create([
+                while (Organization::query()->where('slug', $slug)->when($unpaidSignup, fn ($query) => $query->whereKeyNot($unpaidSignup->id))->exists()) $slug = $base . '-' . $suffix++;
+                $attributes = [
                     'name' => $verification['entityName'] ?: $data['company_name'], 'entity_name' => $verification['entityName'] ?: $data['company_name'], 'slug' => $slug, 'type_id' => $type->id, 'service_category_id' => $serviceCategory?->id,
                     'business_type' => $data['business_type'] ?? 'organisation', 'contact_email' => $data['email'],
                     'contact_phone' => $data['phone'], 'abn' => $abn, 'abn_verified' => true, 'abn_verified_at' => now(),
                     'entity_type' => $verification['entityType'] ?? null, 'entity_status' => $verification['entityStatus'] ?? null, 'gst_registered' => (bool) ($verification['gstRegistered'] ?? false), 'abn_effective_from' => $verification['effectiveFrom'] ?? null, 'abn_raw_response' => $verification['rawResponse'] ?? null,
                     'address' => $data['address'] ?? null, 'state' => $data['state'] ?? null, 'postcode' => $data['postcode'] ?? null,
                     'is_verified' => false, 'subscription_status' => 'inactive', 'ranking_priority' => 1, 'avg_org_rating' => 0,
-                ]);
+                ];
+                if ($unpaidSignup) {
+                    $unpaidSignup->update($attributes);
+                    $organization = $unpaidSignup->refresh();
+                } else {
+                    $organization = Organization::query()->create($attributes);
+                }
                 $user->update(['organization_id' => $organization->id]);
             }
 
@@ -369,12 +457,11 @@ class CheckoutInvitationController extends Controller
                 'success_url' => $frontend . '/admin/billing/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $frontend . '/checkout/invite/' . $invitation->token . '?cancelled=1',
                 'metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'addons' => $selectedAddons->toJson(), 'amount' => number_format($amount, 2, '.', ''), 'currency' => strtoupper($plan->currency ?? 'AUD')],
-                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id], ...($taxRateIds ? ['default_tax_rates' => $taxRateIds] : [])],
+                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'amount' => number_format($amount, 2, '.', '')], ...($taxRateIds ? ['default_tax_rates' => $taxRateIds] : [])],
             ]);
             $invitation->update(['stripe_checkout_session_id' => $session->id]);
-            $subscription = Subscription::query()->updateOrCreate(['organization_id' => $organization->id], ['subscription_plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'currency' => $plan->currency ?? 'AUD', 'amount' => $amount, 'stripe_customer_id' => $customerId, 'stripe_checkout_session_id' => $session->id, 'status' => 'incomplete', 'payment_status' => 'pending']);
-            $subscription->addons()->delete();
-            foreach ($selectedAddons as $selection) {
+            $subscription = app(CheckoutActivationService::class)->recordPending($organization, ['subscription_plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'currency' => $plan->currency ?? 'AUD', 'amount' => $amount, 'stripe_customer_id' => $customerId, 'stripe_checkout_session_id' => $session->id]);
+            foreach ($subscription ? $selectedAddons : [] as $selection) {
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];
                 SubscriptionAddon::query()->create(['subscription_id' => $subscription->id, 'addon_id' => $addon->id, 'quantity' => $quantity, 'amount' => $addon->priceForBillingCycle($invitation->billing_cycle) * $quantity, 'billing_cycle' => $invitation->billing_cycle]);

@@ -41,7 +41,8 @@ class MediaController extends Controller
      */
     public function show(Request $request, Media $media, PublicVisibilityService $visibility)
     {
-        abort_unless($visibility->media($media), 404);
+        $isSignedAdminRequest = $request->query('context') === 'admin' && $request->hasValidRelativeSignature();
+        abort_unless($isSignedAdminRequest || $visibility->media($media), 404);
 
         $path = $media->file_url;
 
@@ -58,7 +59,7 @@ class MediaController extends Controller
         return response()->file(
             Storage::disk('public')->path($path),
             [
-                'Cache-Control' => 'public, max-age=86400',
+                'Cache-Control' => $isSignedAdminRequest ? 'private, max-age=3600' : 'public, max-age=86400',
             ]
         );
     }

@@ -35,6 +35,7 @@ class SubscriptionPlanUpdateRequest extends FormRequest
             'currency' => ['sometimes', 'string', 'size:3'],
             'billing_enabled' => ['sometimes', 'boolean'],
             'show_price' => ['sometimes', 'boolean'],
+            'is_private' => ['sometimes', 'boolean'],
             'trial_days' => ['nullable', 'integer', 'min:0'],
             'propertyLimit' => ['sometimes', 'integer', 'min:0'],
             'staff_seat_limit' => ['sometimes', 'integer', 'min:0'],

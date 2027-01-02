@@ -344,6 +344,18 @@ final class PlanCapabilityResolver
         ];
     }
 
+    /**
+     * The one place that decides who takes a staff seat. The business owner has
+     * the "admin" role and does not take one.
+     */
+    public function staffSeatsUsed(string $organizationId): int
+    {
+        return User::query()
+            ->where('organization_id', $organizationId)
+            ->whereHas('roles', static fn ($roles) => $roles->where('roles.name', 'admin_staff'))
+            ->count();
+    }
+
     private function usage(User $user, bool $active, mixed $propertyLimit, mixed $staffLimit, mixed $promoLimit, mixed $mediaLimit, Collection $activeAddons): array
     {
         $organization = $user->organization;
@@ -352,7 +364,7 @@ final class PlanCapabilityResolver
         }
 
         $propertyUsed = $organization->propertyListings()->count();
-        $staffUsed = $organization->users()->count();
+        $staffUsed = $this->staffSeatsUsed($organization->id);
         $promoUsed = PropertyOffer::query()->where('organization_id', $organization->id)->count()
             + ServiceOffer::query()->where('organization_id', $organization->id)->count();
 

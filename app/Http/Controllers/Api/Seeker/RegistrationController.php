@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AbnLookupService;
 use App\Services\ReferralService;
+use App\Services\Billing\CheckoutActivationService;
 use App\Services\NotificationService;
 use App\Services\Webhooks\WebhookDispatcherService;
 use App\Exceptions\AbnLookupUnavailableException;
@@ -391,7 +392,13 @@ class RegistrationController extends Controller
             ], 403);
         }
 
-        if ($user->organization && !$user->organization->trial_started_at && !$user->organization->plan_id) {
+        // A customer may have paid without us hearing about it. Check that
+        // before treating a business without a plan as a trial.
+        $paidOrUnknown = $user->organization && !$user->organization->plan_id
+            && app(CheckoutActivationService::class)->settlePendingCheckout($user->organization);
+        if ($paidOrUnknown) {
+            $user->load(['organization.plan', 'organization.currentSubscription']);
+        } elseif ($user->organization && !$user->organization->trial_started_at && !$user->organization->plan_id) {
             $user->organization->forceFill([
                 'trial_started_at' => now(),
                 'trial_ends_at' => now()->addDays(15),

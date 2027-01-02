@@ -4,25 +4,23 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Api\Controller;
 use App\Models\Organization;
-use App\Models\CheckoutInvitation;
-use App\Models\Inquiry;
 use App\Models\Subscription;
-use App\Models\SubscriptionAddon;
 use App\Models\SubscriptionEvent;
-use App\Models\SubscriptionPlan;
 use App\Services\Webhooks\WebhookDispatcherService;
 use App\Services\Billing\AddonCheckoutService;
+use App\Services\Billing\CheckoutActivationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Stripe\StripeClient;
 
 class StripeWebhookController extends Controller
 {
-    public function __construct(private readonly WebhookDispatcherService $webhookDispatcher)
-    {
+    public function __construct(
+        private readonly WebhookDispatcherService $webhookDispatcher,
+        private readonly CheckoutActivationService $activation,
+    ) {
     }
 
     public function handle(Request $request): JsonResponse
@@ -49,15 +47,18 @@ class StripeWebhookController extends Controller
 
         $object = $event->data->object;
         $eventType = $event->type;
-        $metadata = (array) ($object->metadata ?? []);
+        $metadata = $this->activation->metadata($object);
         $payloadArray = json_decode($payload, true);
         $organizationId = $metadata['company_id'] ?? $metadata['organization_id'] ?? null;
 
+        // Stripe repeats messages until they are acknowledged.
+        if (SubscriptionEvent::query()->where('stripe_event_id', $event->id)->exists()) {
+            return response()->json(['success' => true, 'message' => 'Already processed.']);
+        }
+
         DB::transaction(function () use ($event, $eventType, $object, $metadata, $organizationId, $payloadArray): void {
             $subscription = null;
-            $planId = $metadata['plan_id'] ?? null;
-            $billingCycle = $this->normalizeBillingCycle($metadata['billing_cycle'] ?? 'monthly');
-            $amount = isset($metadata['amount']) ? (float) $metadata['amount'] : null;
+            $stripe = new StripeClient(config('services.stripe.secret'));
             $currency = strtoupper($metadata['currency'] ?? config('services.stripe.currency', 'AUD'));
             $resolvedOrganizationId = $organizationId;
 
@@ -65,158 +66,50 @@ class StripeWebhookController extends Controller
                 $resolvedOrganizationId = Organization::query()->where('stripe_customer_id', $object->customer)->value('id');
             }
 
-            if ($resolvedOrganizationId) {
-                $subscription = Subscription::query()->firstOrNew([
-                    'organization_id' => $resolvedOrganizationId,
-                ]);
-            }
+            $organization = $resolvedOrganizationId ? Organization::query()->find($resolvedOrganizationId) : null;
+            $subscription = $organization?->subscriptions()->first();
 
             if ($eventType === 'checkout.session.completed') {
-                $invitationId = $metadata['checkout_invitation_id'] ?? null;
-                if ($invitationId) {
-                    $invitation = CheckoutInvitation::query()->whereKey($invitationId)->lockForUpdate()->first();
-                    if ($invitation && in_array($invitation->status, ['active', 'payment_pending', 'paid'], true)) {
-                        $invitation->update([
-                            'status' => 'paid',
-                            'paid_at' => $invitation->paid_at ?? now(),
-                            'stripe_checkout_session_id' => $object->id,
-                            'stripe_payment_intent_id' => $object->payment_intent ?? null,
-                        ]);
-                        if ($invitation->inquiry_id) {
-                            Inquiry::query()->whereKey($invitation->inquiry_id)->update(['status' => 'paid']);
-                        }
-                    }
-                }
-
-                if (($metadata['addon_purchase'] ?? null) === '1' && $resolvedOrganizationId) {
-                    $organization = Organization::query()->find($resolvedOrganizationId);
-                    if ($organization) {
-                        $stripe = new StripeClient(config('services.stripe.secret'));
-                        $checkoutSession = $stripe->checkout->sessions->retrieve($object->id, ['expand' => ['payment_intent.payment_method']]);
-                        app(AddonCheckoutService::class)->complete($checkoutSession, $organization->fresh(['currentSubscription']), $stripe);
-                    }
-                }
-                $subscriptionId = $object->subscription ?? null;
-                if ($subscription && $subscriptionId) {
-                    $stripe = new StripeClient(config('services.stripe.secret'));
-                    $stripeSubscription = $stripe->subscriptions->retrieve($subscriptionId, []);
-                    $plan = $planId ? SubscriptionPlan::query()->find($planId) : null;
-                    $resolvedAmount = $amount ?? ((float) ($stripeSubscription->items->data[0]->price->unit_amount ?? 0)) / 100;
-
-                    $subscription->fill([
-                        'subscription_plan_id' => $plan?->id ?? $subscription->subscription_plan_id,
-                        'billing_cycle' => $billingCycle,
-                        'currency' => strtoupper($stripeSubscription->currency ?? $currency),
-                        'amount' => $resolvedAmount,
-                        'stripe_customer_id' => $object->customer ?? $subscription->stripe_customer_id,
-                        'stripe_subscription_id' => $stripeSubscription->id,
-                        'stripe_checkout_session_id' => $object->id,
-                        'status' => $stripeSubscription->status ?? 'active',
-                        'payment_status' => $object->payment_status ?? 'paid',
-                        'current_period_start' => isset($stripeSubscription->current_period_start) ? Carbon::createFromTimestamp($stripeSubscription->current_period_start) : null,
-                        'current_period_end' => isset($stripeSubscription->current_period_end) ? Carbon::createFromTimestamp($stripeSubscription->current_period_end) : null,
-                    ]);
-                    $subscription->save();
-
-                    if ($resolvedOrganizationId && $plan) {
-                        Organization::query()
-                            ->where('id', $resolvedOrganizationId)
-                            ->update([
-                                'plan_id' => $plan->id,
-                                'subscription_status' => $stripeSubscription->status ?? 'active',
-                                'subscription_activated_at' => now(),
-                            ]);
-                    }
-
-                    if ($resolvedOrganizationId) {
-                        $this->webhookDispatcher->dispatch(
-                            'subscription.created',
-                            [
-                                'subscription_id' => $subscription->id,
-                                'stripe_subscription_id' => $stripeSubscription->id,
-                                'plan_id' => $subscription->subscription_plan_id,
-                                'status' => $subscription->status,
-                                'payment_status' => $subscription->payment_status,
-                                'billing_cycle' => $billingCycle,
-                            ],
-                            Organization::query()->find($resolvedOrganizationId),
-                            null,
-                            $event->id
-                        );
+                if (($metadata['addon_purchase'] ?? null) === '1' && $organization) {
+                    $checkoutSession = $stripe->checkout->sessions->retrieve($object->id, ['expand' => ['payment_intent.payment_method']]);
+                    app(AddonCheckoutService::class)->complete($checkoutSession, $organization->fresh(['currentSubscription']), $stripe);
+                } elseif ($organization) {
+                    $activated = $this->activation->activateSession($organization, $object, $stripe);
+                    if ($activated) {
+                        $subscription = $activated;
+                        $this->dispatchSubscriptionEvent('subscription.created', $subscription, $organization, $event->id);
                     }
                 }
             }
 
-            if (in_array($eventType, ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'], true)) {
-                if (!$resolvedOrganizationId && !empty($object->customer)) {
-                    $resolvedOrganizationId = Organization::query()->where('stripe_customer_id', $object->customer)->value('id');
-                }
-
-                if ($resolvedOrganizationId) {
-                    $plan = $planId ? SubscriptionPlan::query()->find($planId) : null;
-                    $subscription = Subscription::query()->firstOrNew(['organization_id' => $resolvedOrganizationId]);
-                    $resolvedAmount = $amount ?? ((float) ($object->items->data[0]->price->unit_amount ?? 0)) / 100;
-                    $subscriptionStatus = $object->status ?? 'active';
-                    $subscription->fill([
-                        'subscription_plan_id' => $plan?->id ?? $subscription->subscription_plan_id,
-                        'billing_cycle' => $billingCycle,
-                        'currency' => strtoupper($object->currency ?? $currency),
-                        'amount' => $resolvedAmount,
-                        'stripe_customer_id' => $object->customer ?? $subscription->stripe_customer_id,
-                        'stripe_subscription_id' => $object->id,
-                        'status' => $subscriptionStatus,
-                        'payment_status' => $eventType === 'customer.subscription.deleted' ? 'cancelled' : 'paid',
-                        'current_period_start' => isset($object->current_period_start) ? Carbon::createFromTimestamp($object->current_period_start) : null,
-                        'current_period_end' => isset($object->current_period_end) ? Carbon::createFromTimestamp($object->current_period_end) : null,
-                    ]);
-                    $subscription->save();
-
-                    if ($resolvedOrganizationId) {
-                        Organization::query()
-                            ->where('id', $resolvedOrganizationId)
-                            ->update([
-                                'plan_id' => $plan->id,
-                                'subscription_status' => $subscriptionStatus,
-                                'subscription_activated_at' => in_array($subscriptionStatus, ['active', 'trialing'], true)
-                                    ? now()
-                                    : DB::raw('subscription_activated_at'),
-                            ]);
-                    }
-
-                    if ($resolvedOrganizationId) {
-                        $webhookEvent = $eventType === 'customer.subscription.deleted' ? 'subscription.cancelled' : 'subscription.updated';
-                        $this->webhookDispatcher->dispatch(
-                            $webhookEvent,
-                            [
-                                'subscription_id' => $subscription->id,
-                                'stripe_subscription_id' => $object->id,
-                                'plan_id' => $subscription->subscription_plan_id,
-                                'status' => $subscription->status,
-                                'payment_status' => $subscription->payment_status,
-                                'billing_cycle' => $billingCycle,
-                            ],
-                            Organization::query()->find($resolvedOrganizationId),
-                            null,
-                            $event->id
-                        );
-                    }
-                }
+            if (in_array($eventType, ['customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'], true) && $organization) {
+                // Messages can arrive late or out of order, so use what Stripe
+                // says now rather than the snapshot inside the message.
+                $current = $eventType === 'customer.subscription.deleted' ? $object : $stripe->subscriptions->retrieve($object->id, []);
+                $subscription = $this->activation->activate($organization, $current, $metadata, [
+                    'payment_status' => match (true) {
+                        $eventType === 'customer.subscription.deleted' => 'cancelled',
+                        in_array($current->status ?? null, ['active', 'trialing'], true) => 'paid',
+                        default => null,
+                    },
+                ]);
+                $this->dispatchSubscriptionEvent(
+                    $eventType === 'customer.subscription.deleted' ? 'subscription.cancelled' : 'subscription.updated',
+                    $subscription,
+                    $organization,
+                    $event->id
+                );
             }
 
             if (in_array($eventType, ['invoice.payment_succeeded', 'invoice.payment_failed'], true) && $resolvedOrganizationId) {
-                $subscription = Subscription::query()->where('organization_id', $resolvedOrganizationId)->first();
-                if ($subscription) {
-                    $subscription->update([
+                // Newer Stripe API versions moved the subscription under "parent".
+                $invoiceSubscriptionId = $object->subscription ?? $object->parent->subscription_details->subscription ?? null;
+                if ($organization && $invoiceSubscriptionId && in_array($subscription?->stripe_subscription_id, [null, $invoiceSubscriptionId], true)) {
+                    $current = $stripe->subscriptions->retrieve($invoiceSubscriptionId, []);
+                    $subscription = $this->activation->activate($organization, $current, $this->activation->metadata($current), [
                         'latest_invoice_id' => $object->id,
                         'payment_status' => $eventType === 'invoice.payment_succeeded' ? 'paid' : 'failed',
-                        'status' => $eventType === 'invoice.payment_succeeded' ? 'active' : 'past_due',
                     ]);
-                    Organization::query()
-                        ->where('id', $resolvedOrganizationId)
-                        ->update([
-                            'plan_id' => $subscription->subscription_plan_id,
-                            'subscription_status' => $eventType === 'invoice.payment_succeeded' ? 'active' : 'past_due',
-                        ]);
                 }
 
                 $this->webhookDispatcher->dispatch(
@@ -254,8 +147,21 @@ class StripeWebhookController extends Controller
         return response()->json(['success' => true]);
     }
 
-    private function normalizeBillingCycle(string $billingCycle): string
+    private function dispatchSubscriptionEvent(string $name, Subscription $subscription, Organization $organization, string $eventId): void
     {
-        return $billingCycle === 'annual' ? 'yearly' : $billingCycle;
+        $this->webhookDispatcher->dispatch(
+            $name,
+            [
+                'subscription_id' => $subscription->id,
+                'stripe_subscription_id' => $subscription->stripe_subscription_id,
+                'plan_id' => $subscription->subscription_plan_id,
+                'status' => $subscription->status,
+                'payment_status' => $subscription->payment_status,
+                'billing_cycle' => $subscription->billing_cycle,
+            ],
+            $organization,
+            null,
+            $eventId
+        );
     }
 }

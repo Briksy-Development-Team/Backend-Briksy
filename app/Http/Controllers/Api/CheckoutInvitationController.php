@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\DynamicIdGeneratorService;
 use App\Services\AbnLookupService;
 use App\Services\Billing\StripeTaxRateService;
+use App\Services\Billing\CheckoutActivationService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -455,12 +456,11 @@ class CheckoutInvitationController extends Controller
                 'success_url' => $frontend . '/admin/billing/success?session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $frontend . '/checkout/invite/' . $invitation->token . '?cancelled=1',
                 'metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'addons' => $selectedAddons->toJson(), 'amount' => number_format($amount, 2, '.', ''), 'currency' => strtoupper($plan->currency ?? 'AUD')],
-                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id], ...($taxRateIds ? ['default_tax_rates' => $taxRateIds] : [])],
+                'subscription_data' => ['metadata' => ['organization_id' => $organization->id, 'company_id' => $organization->id, 'plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'checkout_invitation_id' => $invitation->id, 'inquiry_id' => $invitation->inquiry_id, 'amount' => number_format($amount, 2, '.', '')], ...($taxRateIds ? ['default_tax_rates' => $taxRateIds] : [])],
             ]);
             $invitation->update(['stripe_checkout_session_id' => $session->id]);
-            $subscription = Subscription::query()->updateOrCreate(['organization_id' => $organization->id], ['subscription_plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'currency' => $plan->currency ?? 'AUD', 'amount' => $amount, 'stripe_customer_id' => $customerId, 'stripe_checkout_session_id' => $session->id, 'status' => 'incomplete', 'payment_status' => 'pending']);
-            $subscription->addons()->delete();
-            foreach ($selectedAddons as $selection) {
+            $subscription = app(CheckoutActivationService::class)->recordPending($organization, ['subscription_plan_id' => $plan->id, 'billing_cycle' => $invitation->billing_cycle, 'currency' => $plan->currency ?? 'AUD', 'amount' => $amount, 'stripe_customer_id' => $customerId, 'stripe_checkout_session_id' => $session->id]);
+            foreach ($subscription ? $selectedAddons : [] as $selection) {
                 $addon = $addons->get($selection['addon_id']);
                 $quantity = $selection['quantity'];
                 SubscriptionAddon::query()->create(['subscription_id' => $subscription->id, 'addon_id' => $addon->id, 'quantity' => $quantity, 'amount' => $addon->priceForBillingCycle($invitation->billing_cycle) * $quantity, 'billing_cycle' => $invitation->billing_cycle]);

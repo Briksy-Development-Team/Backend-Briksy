@@ -6,9 +6,28 @@ use App\Http\Resources\Admin\AdminInquiryResource;
 use App\Http\Resources\InvoiceResource;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 class OrganizationResource extends JsonResource
 {
+    /**
+     * Logos are stored as file paths. <img> tags cannot send a login token, so
+     * the link is signed, which also covers businesses that are not public.
+     */
+    private function mediaUrl(Request $request, ?string $url, string $type): ?string
+    {
+        if (!$url || preg_match('#^https?://#i', $url)) {
+            return $url ?: null;
+        }
+
+        return rtrim($request->getSchemeAndHttpHost(), '/').URL::temporarySignedRoute(
+            'organization-media.show',
+            now()->startOfHour()->addHours(24),
+            ['organization' => $this->id, 'type' => $type, 'v' => $this->updated_at?->timestamp],
+            absolute: false,
+        );
+    }
+
     public function toArray(Request $request): array
     {
         $isAbnVerifiedCategory = in_array($this->organizationType?->slug, ['trades-professionals', 'builders', 'buyers-agent'], true)
@@ -109,8 +128,8 @@ class OrganizationResource extends JsonResource
             'stripe_customer_id' => $this->stripe_customer_id,
             'is_verified' => $isAbnVerifiedCategory ? (bool) $this->abn_verified : (bool) $this->is_verified,
             'status' => $this->deleted_at ? 'Inactive' : 'Active',
-            'logo_url' => $this->logo_url,
-            'banner_url' => $this->banner_url,
+            'logo_url' => $this->mediaUrl($request, $this->logo_url, 'profile'),
+            'banner_url' => $this->mediaUrl($request, $this->banner_url, 'banner'),
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
             'offices' => $this->whenLoaded('offices', fn (): array => $this->offices->map(fn ($office): array => [

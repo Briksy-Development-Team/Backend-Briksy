@@ -6,6 +6,8 @@ use App\Models\Inquiry;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -71,5 +73,22 @@ class SuperAdminOrganizationDetailScopeTest extends TestCase
             ->assertJsonStructure(['data' => ['enquiries_count', 'recent_enquiries', 'activity_count', 'subscription']])
             ->assertJsonPath('data.office_count', null)
             ->assertJsonPath('data.open_tickets_count', null);
+    }
+
+    public function test_logo_link_opens_for_super_admin_even_when_the_business_is_not_public(): void
+    {
+        Storage::fake('public');
+        $organization = Organization::query()->firstOrFail();
+        $path = 'organizations/'.$organization->id.'/logo.png';
+        Storage::disk('public')->put($path, UploadedFile::fake()->image('logo.png', 20, 20)->getContent());
+        $organization->forceFill(['logo_url' => 'storage/'.$path])->save();
+        $organization->organizationType->forceFill(['is_active' => false])->save();
+
+        $url = $this->getJson('/api/super-admin/organizations/'.$organization->id)->assertOk()->json('data.logo_url');
+
+        $this->get($url)->assertOk();
+        $this->get(strtok($url, '?'))->assertNotFound();
+        $this->get(str_replace($organization->id, Organization::query()->whereKeyNot($organization->id)->value('id'), $url))->assertNotFound();
+        $this->assertSame('storage/'.$path, $organization->fresh()->logo_url);
     }
 }

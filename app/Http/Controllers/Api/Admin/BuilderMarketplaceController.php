@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Rules\AustralianPostcode;
 use App\Http\Controllers\Api\Controller;
 use App\Models\BuilderDisplayHome;
 use App\Models\BuilderEnquiry;
@@ -343,7 +344,7 @@ class BuilderMarketplaceController extends Controller
             'address' => ['nullable', 'string', 'max:250'],
             'suburb' => ['nullable', 'string', 'max:100'],
             'state' => ['nullable', new AustralianState],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'opening_hours' => ['nullable', 'array'],
@@ -354,7 +355,8 @@ class BuilderMarketplaceController extends Controller
             'availability_status' => ['nullable', 'in:available,temporarily_closed,closed'],
             'description' => ['nullable', 'string', 'max:10000'],
             'images' => ['nullable', 'array', 'max:50'],
-        ]);
+            'images.*' => ['url:http,https', 'max:2048'],
+        ], ['images.*.url' => 'Each image URL must be a full web address, such as https://example.com/photo.jpg.']);
         $data['state'] = AustralianState::normalize($data['state'] ?? null);
         return $data;
     }
@@ -395,7 +397,7 @@ class BuilderMarketplaceController extends Controller
             'address' => ['nullable', 'string', 'max:250'],
             'suburb' => ['nullable', 'string', 'max:100'],
             'state' => ['nullable', new AustralianState],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'land_area_sqm' => ['nullable', 'numeric', 'min:0'],
             'house_area_sqm' => ['nullable', 'numeric', 'min:0'],
             'land_price' => ['nullable', 'numeric', 'min:0'],
@@ -409,7 +411,8 @@ class BuilderMarketplaceController extends Controller
             'inclusions' => ['nullable', 'array', 'max:100'],
             'description' => ['nullable', 'string', 'max:10000'],
             'images' => ['nullable', 'array', 'max:50'],
-        ]);
+            'images.*' => ['url:http,https', 'max:2048'],
+        ], ['images.*.url' => 'Each image URL must be a full web address, such as https://example.com/photo.jpg.']);
         $data['state'] = AustralianState::normalize($data['state'] ?? null);
         return $data;
     }

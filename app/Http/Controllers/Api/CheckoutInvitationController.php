@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Rules\AustralianPostcode;
 use App\Models\CheckoutInvitation;
 use App\Models\Addon;
 use App\Models\Inquiry;
@@ -130,7 +131,7 @@ class CheckoutInvitationController extends Controller
             'abn_number' => ['required', 'string', 'regex:/^\d{11}$/'],
             'address' => ['required', 'string', 'max:255'],
             'state' => ['required', 'string', 'max:50'],
-            'postcode' => ['required', 'string', 'max:10'],
+            'postcode' => ['required', new AustralianPostcode],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'addons' => ['nullable', 'array'],
             'addons.*.addon_id' => ['required', 'uuid', 'exists:addons,id'],
@@ -314,7 +315,7 @@ class CheckoutInvitationController extends Controller
             'abn_number' => ['nullable', 'string', 'regex:/^\d{11}$/'],
             'address' => ['nullable', 'string', 'max:255'],
             'state' => ['nullable', 'string', 'max:50'],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
         ]);
         $this->authorizeCheckoutAccount($request, $data['email'], $data['password'] ?? null);

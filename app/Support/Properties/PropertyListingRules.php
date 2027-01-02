@@ -2,6 +2,7 @@
 
 namespace App\Support\Properties;
 
+use App\Rules\AustralianPostcode;
 use Illuminate\Validation\Rule;
 use App\Models\PropertyType;
 use App\Support\Properties\CommercialTransactionStatus;
@@ -47,7 +48,7 @@ final class PropertyListingRules
             'car_space_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'suburb' => ['nullable', 'string', 'max:100'],
             'state' => ['nullable', new AustralianState],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'country' => ['nullable', 'string', 'max:100'],
             'latitude' => ['nullable', 'numeric'],
             'formatted_address' => ['nullable', 'string'],
@@ -101,7 +102,7 @@ final class PropertyListingRules
             'car_space_option' => ['nullable', Rule::in(['0', '1', '2', '3_plus'])],
             'suburb' => ['nullable', 'string', 'max:100'],
             'state' => ['sometimes', 'nullable', new AustralianState],
-            'postcode' => ['nullable', 'string', 'max:10'],
+            'postcode' => ['nullable', new AustralianPostcode],
             'country' => ['sometimes', 'nullable', 'string', 'max:100'],
             'latitude' => ['nullable', 'numeric'],
             'formatted_address' => ['sometimes', 'nullable', 'string'],

@@ -17,7 +17,7 @@ trait CreatesBusinessUsers
     protected function businessOwner(string $family, array $features, array $plan = []): User
     {
         $type = OrganizationType::query()->firstOrCreate(
-            ['slug' => $family],
+            ['slug' => $family === 'buyers_agent' ? 'buyers-agent' : $family],
             ['name' => Str::headline($family), 'plan_family' => $family, 'is_active' => true, ...($family === 'builders' ? ['capability_profile' => 'builder'] : [])],
         );
         $plan = SubscriptionPlan::query()->create([

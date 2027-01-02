@@ -14,6 +14,15 @@ class AgentProfile extends Model
 {
     use HasFactory, HasUuids, SoftDeletes;
 
+    /** Set by a super admin. The business cannot undo these itself. */
+    public const REVOKED_STATUSES = ['suspended', 'unpublished', 'rejected'];
+
+    /** A profile goes live by itself once all of these are filled in. */
+    public const REQUIRED_TO_PUBLISH = [
+        'display_name', 'designation', 'tagline', 'short_introduction', 'biography',
+        'specialisations', 'service_areas', 'professional_email', 'professional_phone',
+    ];
+
     protected $keyType = 'string';
     public $incrementing = false;
 
@@ -32,6 +41,24 @@ class AgentProfile extends Model
             'languages' => 'array', 'social_links' => 'array', 'is_visible' => 'boolean',
             'submitted_at' => 'datetime', 'published_at' => 'datetime',
         ];
+    }
+
+    public function isRevoked(): bool
+    {
+        return in_array($this->status, self::REVOKED_STATUSES, true);
+    }
+
+    public function isComplete(): bool
+    {
+        return collect(self::REQUIRED_TO_PUBLISH)->every(fn (string $field): bool => filled($this->{$field}));
+    }
+
+    /** Make the profile public when it is complete, otherwise keep it as a private draft. */
+    public function publishOrDraft(): void
+    {
+        $this->update($this->isComplete()
+            ? ['status' => 'published', 'is_visible' => true, 'published_at' => $this->published_at ?? now()]
+            : ['status' => 'draft', 'is_visible' => false]);
     }
 
     public function resolveRouteBinding($value, $field = null): ?self

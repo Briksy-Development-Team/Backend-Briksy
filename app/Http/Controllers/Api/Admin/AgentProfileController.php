@@ -13,7 +13,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use App\Models\AgentProfileEvent;
 use App\Models\Media;
 use App\Models\PropertyListing;
@@ -51,11 +50,13 @@ class AgentProfileController extends Controller
         abort_if(AgentProfile::query()->where('organization_id', $organizationId)->where('user_id', $user->id)->exists(), 422, 'This staff member already has an agent profile.');
 
         $data = $request->validated();
+        unset($data['status'], $data['is_visible']);
         $data['organization_id'] = $organizationId;
         $data['user_id'] = $user->id;
         $data['agent_type_id'] = $agentType->id;
         $data['slug'] = $this->uniqueSlug($data['display_name'] ?? $user->display_name ?? $user->name);
-        $profile = AgentProfile::create($data);
+        $profile = AgentProfile::create($data)->refresh();
+        $this->publishWhenReady($profile, $request);
 
         return $this->created(new AgentProfileResource($profile->load(['user', 'agentType', 'organization'])), 'Agent profile created successfully.');
     }
@@ -66,6 +67,7 @@ class AgentProfileController extends Controller
         $data = $request->validated();
         unset($data['user_id'], $data['status'], $data['is_visible']);
         $agentProfile->update($data);
+        $this->publishWhenReady($agentProfile, $request);
         return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile updated successfully.');
     }
 
@@ -87,34 +89,10 @@ class AgentProfileController extends Controller
         return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])->loadCount('properties')), 'Agent property assignments updated.');
     }
 
-    public function submit(Request $request, AgentProfile $agentProfile): JsonResponse
-    {
-        $this->assertCanManageProfile($request, $agentProfile);
-        $from = $agentProfile->status;
-        // Agent profiles do not require Super Admin approval. Super Admin retains
-        // moderation controls and can suspend or unpublish a profile at any time.
-        $agentProfile->update(['status' => 'published', 'submitted_at' => now(), 'published_at' => $agentProfile->published_at ?? now(), 'is_visible' => true]);
-        $this->event($agentProfile, $request, 'published', $from, 'published');
-        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile published successfully.');
-    }
-
-    public function review(Request $request, AgentProfile $agentProfile): JsonResponse
-    {
-        // Staff agents may submit and maintain their own profile, but only an
-        // organisation admin can change its review state.
-        abort_unless($request->user()?->hasRole('admin'), 403);
-        $this->assertSameOrganization($request, $agentProfile);
-        $data = $request->validate(['status' => [Rule::in(['approved', 'published', 'rejected', 'suspended', 'unpublished'])], 'reason' => ['nullable', 'string', 'max:2000']]);
-        $from = $agentProfile->status;
-        $to = $data['status'] === 'unpublished' ? 'approved' : $data['status'];
-        $agentProfile->update(['status' => $to, 'is_visible' => $to === 'published', 'published_at' => $to === 'published' ? ($agentProfile->published_at ?? now()) : $agentProfile->published_at]);
-        $this->event($agentProfile, $request, 'reviewed', $from, $to, $data['reason'] ?? null);
-        return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile status updated.');
-    }
-
     public function archive(Request $request, AgentProfile $agentProfile): JsonResponse
     {
         $this->assertCanManageProfile($request, $agentProfile);
+        $this->assertNotRevoked($agentProfile);
         $from = $agentProfile->status;
         $agentProfile->update(['status' => 'archived', 'is_visible' => false]);
         $this->event($agentProfile, $request, 'archived', $from, 'archived');
@@ -124,9 +102,10 @@ class AgentProfileController extends Controller
     public function restore(Request $request, AgentProfile $agentProfile): JsonResponse
     {
         $this->assertCanManageProfile($request, $agentProfile);
+        $this->assertNotRevoked($agentProfile);
         $from = $agentProfile->status;
-        $agentProfile->update(['status' => 'approved', 'is_visible' => false]);
-        $this->event($agentProfile, $request, 'restored', $from, 'approved');
+        $agentProfile->publishOrDraft();
+        $this->event($agentProfile, $request, 'restored', $from, $agentProfile->status);
         return $this->success(new AgentProfileResource($agentProfile->fresh()->load(['user', 'agentType', 'organization'])), 'Agent profile restored successfully.');
     }
 
@@ -189,6 +168,7 @@ class AgentProfileController extends Controller
         $data = $request->validated();
         unset($data['user_id'], $data['status'], $data['is_visible']);
         $profile->update($data);
+        $this->publishWhenReady($profile, $request);
         return $this->success(new AgentProfileResource($profile->fresh()->load(['user', 'agentType', 'organization'])), 'Professional profile updated successfully.');
     }
 
@@ -215,6 +195,21 @@ class AgentProfileController extends Controller
     {
         $this->assertSameOrganization($request, $profile);
         abort_unless($request->user()?->hasRole('admin') || $profile->user_id === $request->user()?->id, 403);
+    }
+
+    private function assertNotRevoked(AgentProfile $profile): void
+    {
+        abort_if($profile->isRevoked(), 422, 'Briksy has revoked this profile. Please contact Briksy support to have it reinstated.');
+    }
+
+    /** There is no approval step: a complete profile goes live when it is saved. */
+    private function publishWhenReady(AgentProfile $profile, Request $request): void
+    {
+        $from = $profile->status;
+        if ($from === 'published' || $from === 'archived' || $profile->isRevoked() || !$profile->isComplete()) return;
+
+        $profile->publishOrDraft();
+        $this->event($profile, $request, 'published', $from, 'published');
     }
 
     private function event(AgentProfile $profile, Request $request, string $type, ?string $from, ?string $to, ?string $reason = null): void
